@@ -202,7 +202,7 @@ function setTok(t){memTok=t;try{if(t)sessionStorage.setItem('polok-unlock',t);el
 function recomputeLock(){
   if(lock.err)lock.state='error';
   else if(!lock.loaded)lock.state='loading';
-  else if(!lock.doc||!lock.doc.hash)lock.state='set';
+  else if(!lock.doc||!lock.doc.hash)lock.state=(SYNC.on&&!syncReady)?'loading':'set';
   else lock.state=(getTok()&&getTok()===lock.doc.hash)?'open':'locked';
   render();
 }
@@ -219,6 +219,7 @@ function startLock(){
 async function saveLock(doc){
   if(db)await db.doc('settings/lock').set(doc);
   else{try{localStorage.setItem('polok-lock',JSON.stringify(doc))}catch(e){}}
+  if(SYNC.on&&!db)await putLock(doc);
   lock.doc=doc;
 }
 function throttled(){
@@ -231,6 +232,7 @@ async function lkSet(){
   if(a.length<4){lock.msg='পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের দিন।';render();return}
   if(a!==b){lock.msg='দুইবার একই পাসওয়ার্ড লিখুন।';render();return}
   try{
+    if(SYNC.on&&!db){var rr0=await fetch(shopUrl('lock'));var j0=rr0.ok?await rr0.json():null;if(j0&&j0.hash){lock.msg='পাসওয়ার্ড আগেই ঠিক করা আছে।';lock.doc=j0;recomputeLock();return}}
     if(db){var sn=await db.doc('settings/lock').get();if(sn.exists){lock.msg='পাসওয়ার্ড আগেই ঠিক করা আছে।';lock.loaded=true;lock.doc=clone(sn.data());recomputeLock();return}}
     var h=await hashPw(a);
     var doc={salt:h.salt,hash:h.hash,iter:h.iter,v:1,at:new Date().toISOString()};
@@ -275,8 +277,9 @@ function lockHtml(){
 }
 function standaloneTools(){
   if(!STANDALONE)return '';
-  var h='<div class="acts" style="justify-content:center"><button class="linkbtn" data-act="bkexport">ব্যাকআপ নিন</button><button class="linkbtn" data-act="bkpick">ব্যাকআপ ফেরত আনুন</button>'+(!isInstalled?'<button class="linkbtn" data-act="install">ফোনে ইনস্টল করুন</button>':'')+'</div><input type="file" id="bk-file" accept=".json,application/json" hidden>';
+  var h='<div class="acts" style="justify-content:center"><button class="linkbtn" data-act="bkexport">ব্যাকআপ নিন</button><button class="linkbtn" data-act="bkpick">ব্যাকআপ ফেরত আনুন</button>'+(!isInstalled?'<button class="linkbtn" data-act="install">ফোনে ইনস্টল করুন</button>':'')+'<button class="linkbtn" data-act="synctoggle">'+(SYNC.on?'সিঙ্ক: '+syncLabel():'একাধিক ফোনে সিঙ্ক')+'</button></div><input type="file" id="bk-file" accept=".json,application/json" hidden>';
   if(ui.installHelp)h+='<p class="note">Android (Chrome): ওপরের ডানের ⋮ মেনু খুলে “ইনস্টল অ্যাপ” বা “Add to Home screen” চাপুন।<br>iPhone (Safari): নিচের শেয়ার বাটন চেপে “Add to Home Screen” বেছে নিন।</p>';
+  if(ui.syncPanel)h+=syncPanelHtml();
   if(ui.restore)h+='<section class="card"><h2><span>ব্যাকআপ ফেরত আনবেন?</span></h2><p class="warn" style="margin:0">এই ব্যাকআপে '+toBn(ui.restore.n)+' দিনের হিসাব আছে। ফেরত আনলে এই ফোনের এখনকার সব হিসাব মুছে ব্যাকআপের হিসাব বসবে।</p><div class="acts"><button class="btn sm" data-act="bkok">হ্যাঁ, ফেরত আনুন</button><button class="btn sm alt" data-act="bkno">বাতিল</button></div></section>';
   return h;
 }
@@ -298,6 +301,169 @@ function footerHtml(){
   if(ui.pw)f+='<section class="card"><h2><span>পাসওয়ার্ড বদলান</span></h2><p class="hint">পুরনো পাসওয়ার্ড জানলে তবেই বদলানো যাবে। বদলালে অন্য সব ফোনে নতুন পাসওয়ার্ড লাগবে।</p>'+
     '<input class="f" type="password" id="lk-old" placeholder="পুরনো পাসওয়ার্ড" autocomplete="off"><input class="f" type="password" id="lk-new" placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)" autocomplete="off"><input class="f" type="password" id="lk-new2" placeholder="নতুন পাসওয়ার্ড আবার" autocomplete="off"><button class="btn" data-act="pwsave">পাসওয়ার্ড বদলান</button></section>';
   return f+'<p class="credit">অ্যাপ ডেভেলপার: সুব্রত মজুমদার</p></div>';
+}
+
+/* ---------- multi-phone sync (Firebase Realtime Database over REST) ---------- */
+var SYNC={on:false,url:'',code:'',status:'off'},R={},dirty={},dirtyVer={},baseDocs={},pushQ=Promise.resolve(),es=null,syncReady=false;
+(function(){try{var c=JSON.parse(localStorage.getItem('polok-sync')||'null');if(c&&c.url&&c.code){SYNC.on=true;SYNC.url=c.url;SYNC.code=c.code;SYNC.status='connecting'}}catch(e){}})();
+function saveSyncCfg(){try{if(SYNC.on)localStorage.setItem('polok-sync',JSON.stringify({url:SYNC.url,code:SYNC.code}));else localStorage.removeItem('polok-sync')}catch(e){}}
+function normUrl(u){u=String(u||'').trim().replace(/\/+$/,'');return /^(https:\/\/[A-Za-z0-9.\-]+|http:\/\/localhost:\d+)$/.test(u)?u:null}
+function shopUrl(p,url,code){return (url||SYNC.url)+'/shops/'+(code||SYNC.code)+(p?'/'+p:'')+'.json'}
+function encSync(url,code){return 'PS1.'+btoa(url+'|'+code).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function decSync(t){
+  t=String(t||'').replace(/\s+/g,'');if(t.indexOf('PS1.')!==0)return null;
+  try{var b=t.slice(4).replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';var parts=atob(b).split('|');var u=normUrl(parts[0]),c=parts[1];if(u&&/^[a-z0-9]{12,40}$/.test(c))return {url:u,code:c}}catch(e){}
+  return null;
+}
+function newCode(){var a=new Uint8Array(20);crypto.getRandomValues(a);var abc='abcdefghjkmnpqrstuvwxyz23456789',t='';for(var i=0;i<a.length;i++)t+=abc[a[i]%abc.length];return t}
+function normDoc(d){if(!d||typeof d!=='object')return d;['purchases','expenses','transfers','home','payments'].forEach(function(k){var v=d[k];if(v&&typeof v==='object'&&!Array.isArray(v))d[k]=Object.keys(v).sort(function(a,b){return +a-+b}).map(function(x){return v[x]})});return d}
+function mkey(it){return (it&&typeof it==='object'&&it.id!=null)?'i:'+it.id:'j:'+JSON.stringify(it)}
+function mergeArr(b,l,r){
+  var bm={},lm={},rm={};
+  b.forEach(function(x){bm[mkey(x)]=x});l.forEach(function(x){lm[mkey(x)]=x});r.forEach(function(x){rm[mkey(x)]=x});
+  var out=[],seen={};
+  r.forEach(function(x){
+    var k=mkey(x);
+    if(bm[k]!==undefined&&lm[k]===undefined)return;
+    seen[k]=1;
+    if(lm[k]!==undefined&&JSON.stringify(lm[k])!==JSON.stringify(bm[k]))out.push(lm[k]);else out.push(x);
+  });
+  l.forEach(function(x){var k=mkey(x);if(!seen[k]&&!(bm[k]!==undefined&&rm[k]===undefined)){seen[k]=1;out.push(x)}});
+  return out;
+}
+function merge3(b,l,r){
+  if(!r||typeof r!=='object')return l;
+  b=b||{};var out={},keys={};
+  Object.keys(l).concat(Object.keys(r)).forEach(function(k){keys[k]=1});
+  Object.keys(keys).forEach(function(k){
+    var lv=l[k],rv=r[k],bv=b[k];
+    if(Array.isArray(lv)||Array.isArray(rv)||Array.isArray(bv))out[k]=mergeArr(Array.isArray(bv)?bv:[],Array.isArray(lv)?lv:[],Array.isArray(rv)?rv:[]);
+    else out[k]=(JSON.stringify(lv)!==JSON.stringify(bv))?lv:rv;
+    if(out[k]===undefined)delete out[k];
+  });
+  return out;
+}
+function syncLabel(){return SYNC.status==='online'?'চালু':SYNC.status==='connecting'?'যুক্ত হচ্ছে…':'ইন্টারনেট নেই'}
+function syncMark(path,data){
+  if(!SYNC.on)return;
+  if(!(path in dirty)){var a=path.split('/');baseDocs[path]=(R[a[0]]&&R[a[0]][a[1]])?normDoc(clone(R[a[0]][a[1]])):undefined}
+  dirty[path]=data?clone(data):null;dirtyVer[path]=(dirtyVer[path]||0)+1;
+  enqueue(path);
+}
+function enqueue(path){pushQ=pushQ.then(function(){return pushDoc(path)}).catch(function(){})}
+function flushAll(){if(!SYNC.on)return;Object.keys(dirty).forEach(enqueue)}
+async function pushDoc(path){
+  if(!SYNC.on||!(path in dirty))return;
+  var ver=dirtyVer[path],local=dirty[path],url=shopUrl(path);
+  try{
+    if(local===null){var rd=await fetch(url,{method:'DELETE'});if(!rd.ok)throw 0}
+    else{
+      var rr=await fetch(url);if(!rr.ok)throw 0;
+      var remote=normDoc(await rr.json());
+      var merged=merge3(baseDocs[path],local,remote);
+      var rp=await fetch(url,{method:'PUT',body:JSON.stringify(merged)});if(!rp.ok)throw 0;
+      if(dirtyVer[path]===ver){var a=path.split('/');if(S[a[0]])S[a[0]][a[1]]=merged}
+    }
+    if(dirtyVer[path]===ver){delete dirty[path];delete dirtyVer[path];delete baseDocs[path];lsSave();if(SYNC.status!=='online'){SYNC.status='online'}render()}
+    else enqueue(path);
+  }catch(e){if(SYNC.status==='online'){SYNC.status='offline';render()}}
+}
+async function putLock(doc){
+  var r=await fetch(shopUrl('lock'),{method:'PUT',body:JSON.stringify(doc)});
+  if(!r.ok)throw 0;R.lock=doc;
+}
+function rebuildFromR(){
+  ['days','credits','loans'].forEach(function(st){
+    var out={},r=R[st]||{};
+    Object.keys(r).forEach(function(id){if((st+'/'+id) in dirty)return;out[id]=normDoc(clone(r[id]))});
+    Object.keys(dirty).forEach(function(p){var a=p.split('/');if(a[0]===st&&dirty[p]!==null)out[a[1]]=clone(dirty[p])});
+    S[st]=out;
+  });
+  lsSave();
+}
+function applyRemote(path,data,isPatch){
+  var segs=String(path||'/').split('/').filter(Boolean);
+  if(segs.length===0){
+    if(isPatch){Object.keys(data||{}).forEach(function(k){if(data[k]===null)delete R[k];else R[k]=data[k]})}
+    else R=(data&&typeof data==='object')?data:{};
+  }else{
+    var node=R;
+    for(var i=0;i<segs.length-1;i++){if(!node[segs[i]]||typeof node[segs[i]]!=='object')node[segs[i]]={};node=node[segs[i]]}
+    var last=segs[segs.length-1];
+    if(isPatch){
+      var cur=(node[last]&&typeof node[last]==='object')?node[last]:{};node[last]=cur;
+      Object.keys(data||{}).forEach(function(k){if(data[k]===null)delete cur[k];else cur[k]=data[k]});
+    }else{if(data===null||data===undefined)delete node[last];else node[last]=data}
+  }
+  syncReady=true;SYNC.status='online';
+  rebuildFromR();
+  var rl=R.lock;
+  if(rl&&rl.hash){lock.doc=clone(rl);try{localStorage.setItem('polok-lock',JSON.stringify(rl))}catch(e){}}
+  else if(lock.doc&&lock.doc.hash){putLock(lock.doc).catch(function(){})}
+  lock.loaded=true;
+  recomputeLock();
+  flushAll();
+}
+function syncDisconnect(){if(es){try{es.close()}catch(e){}es=null}}
+function syncConnect(){
+  syncDisconnect();
+  if(!SYNC.on)return;
+  SYNC.status='connecting';
+  try{
+    es=new EventSource(shopUrl(''));
+    es.addEventListener('put',function(e){try{var m=JSON.parse(e.data);applyRemote(m.path,m.data,false)}catch(x){}});
+    es.addEventListener('patch',function(e){try{var m=JSON.parse(e.data);applyRemote(m.path,m.data,true)}catch(x){}});
+    es.onopen=function(){SYNC.status='online';flushAll();if(lock.state==='open')render()};
+    es.onerror=function(){if(SYNC.status!=='offline'){SYNC.status='offline';if(lock.state==='open')render()}};
+  }catch(e){SYNC.status='offline'}
+}
+window.addEventListener('online',function(){if(SYNC.on){flushAll();if(!es||es.readyState===2)syncConnect()}});
+setInterval(function(){if(!SYNC.on)return;flushAll();if(!es||es.readyState===2)syncConnect()},20000);
+async function syncEnable(){
+  var url=normUrl(val('f-sy-url'));
+  if(!url){toast('ডাটাবেসের লিংক ঠিক করে লিখুন (https:// দিয়ে শুরু)');return}
+  var code=newCode();
+  try{var r=await fetch(shopUrl('',url,code));if(!r.ok)throw 0;await r.json()}
+  catch(e){toast('ডাটাবেসের সাথে যোগ হয়নি। লিংক ও রুলস দেখুন।');return}
+  SYNC.on=true;SYNC.url=url;SYNC.code=code;SYNC.status='connecting';syncReady=false;R={};dirty={};dirtyVer={};baseDocs={};saveSyncCfg();
+  ['days','credits','loans'].forEach(function(st){Object.keys(S[st]).forEach(function(id){dirty[st+'/'+id]=clone(S[st][id]);dirtyVer[st+'/'+id]=1})});
+  syncConnect();flushAll();
+  if(lock.doc&&lock.doc.hash)putLock(lock.doc).catch(function(){});
+  ui.syncPanel=true;render();toast('সিঙ্ক চালু হয়েছে। কোডটা অন্য ফোনে দিন।');
+}
+async function syncJoin(){
+  var cfg=decSync(val('f-sy-code'));
+  if(!cfg){toast('সিঙ্ক কোড ঠিক নেই। পুরোটা কপি করে বসান।');return}
+  var j;
+  try{var r=await fetch(shopUrl('',cfg.url,cfg.code));if(!r.ok)throw 0;j=await r.json()}
+  catch(e){toast('ডাটাবেসের সাথে যোগ হয়নি। ইন্টারনেট ও কোড দেখুন।');return}
+  if(!j){toast('এই কোডে কোনো হিসাব পাওয়া যায়নি।');return}
+  var has=Object.keys(S.days).length+Object.keys(S.credits).length+Object.keys(S.loans).length;
+  if(has>0){ui.joinPending={url:cfg.url,code:cfg.code,n:has};render();return}
+  doJoin(cfg.url,cfg.code);
+}
+function doJoin(url,code){
+  SYNC.on=true;SYNC.url=url;SYNC.code=code;SYNC.status='connecting';syncReady=false;R={};dirty={};dirtyVer={};baseDocs={};
+  S.days={};S.credits={};S.loans={};lock.doc=null;try{localStorage.removeItem('polok-lock')}catch(e){}
+  lsSave();saveSyncCfg();setTok(null);ui.joinPending=null;ui.syncPanel=false;
+  syncConnect();recomputeLock();toast('সিঙ্ক চালু হয়েছে');
+}
+function syncOff(){
+  SYNC.on=false;SYNC.status='off';syncReady=false;syncDisconnect();R={};dirty={};dirtyVer={};baseDocs={};saveSyncCfg();ui.syncPanel=false;render();toast('সিঙ্ক বন্ধ হয়েছে। এই ফোনের হিসাব এই ফোনেই আছে।');
+}
+function syncPanelHtml(){
+  if(SYNC.on){
+    return '<section class="card"><h2><span>একাধিক ফোনে সিঙ্ক</span><span class="sub '+(SYNC.status==='online'?'inn':'out')+'">'+esc(syncLabel())+'</span></h2>'+
+    '<p class="hint">এই কোডটা অন্য ফোনে “কোড দিয়ে যোগ দিন” এ বসালে সেই ফোনেও একই হিসাব আসবে। কোডটা গোপন রাখুন, শুধু যাদের হিসাব দেখাতে চান তাদের দিন।</p>'+
+    '<pre class="stmt" id="sync-code">'+esc(encSync(SYNC.url,SYNC.code))+'</pre>'+
+    '<div class="acts"><button class="btn sm" data-act="synccopy">কোড কপি করুন</button><button class="del'+(ui.sure==='syncoff'?' sure':'')+'" data-act="syncoffask">'+(ui.sure==='syncoff'?'নিশ্চিত? বন্ধ করুন':'সিঙ্ক বন্ধ করুন')+'</button></div></section>';
+  }
+  var h='<section class="card"><h2><span>নতুন সিঙ্ক চালু করুন</span></h2><p class="hint">মালিকের ফোনে একবার করুন। ডাটাবেসের লিংক (Firebase Realtime Database) দিন। এই ফোনের হিসাব সেখানে উঠে যাবে, আর একটা সিঙ্ক কোড পাবেন।</p>'+
+  '<input class="f" id="f-sy-url" placeholder="https://…firebasedatabase.app" autocomplete="off" inputmode="url"><button class="btn" data-act="syncon">সিঙ্ক চালু করুন</button></section>'+
+  '<section class="card"><h2><span>কোড দিয়ে যোগ দিন</span></h2><p class="hint">কর্মচারীর ফোনে করুন। মালিকের ফোনের সিঙ্ক কোড এখানে বসান। এই ফোনের হিসাব বদলে মালিকের হিসাব আসবে।</p>'+
+  '<input class="f" id="f-sy-code" placeholder="সিঙ্ক কোড (PS1.…)" autocomplete="off"><button class="btn alt" data-act="syncjoin">যোগ দিন</button></section>';
+  if(ui.joinPending)h+='<section class="card"><h2><span>যোগ দেবেন?</span></h2><p class="warn" style="margin:0">এই ফোনে এখন '+toBn(ui.joinPending.n)+'টা হিসাবের তথ্য আছে। যোগ দিলে এগুলো মুছে মালিকের হিসাব আসবে। আগে ব্যাকআপ নিয়ে রাখতে পারেন।</p><div class="acts"><button class="btn sm" data-act="syncjoinok">হ্যাঁ, যোগ দিন</button><button class="btn sm alt" data-act="syncjoinno">বাতিল</button></div></section>';
+  return h;
 }
 
 /* units: g = group (w weight, v volume, p piece, k packet), f = factor to the group's base unit */
@@ -322,7 +488,7 @@ function tkind(t){return t.kind&&KINDS[t.kind]?t.kind:(t.dir==='in'?'own':'other
 
 var lock={state:'loading',loaded:false,doc:null,fails:0,until:0,slow:false,msg:'',err:false};
 var S={days:{},credits:{},loans:{}};
-var ui={tab:'today',date:todayKey(),month:todayKey().slice(0,7),collect:null,repay:null,stmt:null,sure:null,psel:null,help:false,pw:false,installHelp:false,restore:null,loaded:false};
+var ui={tab:'today',date:todayKey(),month:todayKey().slice(0,7),collect:null,repay:null,stmt:null,sure:null,psel:null,help:false,pw:false,installHelp:false,restore:null,syncPanel:false,joinPending:null,loaded:false};
 var db=null,dlcap=null,syncMode='local',sureTimer=null;
 var STANDALONE=!!window.__STANDALONE,deferredInstall=null;
 var isInstalled=!!((window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true);
@@ -331,7 +497,7 @@ function lsLoad(){try{var r=localStorage.getItem('polok-store-v2');if(r){var o=J
 function lsSave(){try{localStorage.setItem('polok-store-v2',JSON.stringify(S))}catch(e){}}
 var q={};
 function persist(path,data){
-  if(!db){lsSave();return}
+  if(!db){lsSave();syncMark(path,data);return}
   q[path]=(q[path]||Promise.resolve()).then(function(){return data?db.doc(path).set(data):db.doc(path).delete()}).catch(function(){toast('সংরক্ষণ হয়নি। আবার চেষ্টা করুন।')});
 }
 var tt;
@@ -1029,7 +1195,7 @@ function del(sec,id){
 function allocate(store,field,key,amt){
   var ids=Object.keys(S[store]).filter(function(id){return pkey(S[store][id][field])===key&&remainOf(S[store][id])>0}).sort(function(a,b){var x=S[store][a].date,y=S[store][b].date;return x<y?-1:x>y?1:0});
   var left=amt;
-  ids.forEach(function(id){var doc=S[store][id],r=remainOf(doc);if(left<=0)return;var t=Math.min(left,r);doc.payments=doc.payments||[];doc.payments.push({date:ui.date,amt:t});left-=t;persist(store+'/'+id,doc)});
+  ids.forEach(function(id){var doc=S[store][id],r=remainOf(doc);if(left<=0)return;var t=Math.min(left,r);doc.payments=doc.payments||[];doc.payments.push({id:uid(),date:ui.date,amt:t});left-=t;persist(store+'/'+id,doc)});
   return amt-left;
 }
 function remainTotal(store,field,key){return Object.keys(S[store]).reduce(function(s,id){var c=S[store][id];return pkey(c[field])===key?s+remainOf(c):s},0)}
@@ -1078,6 +1244,13 @@ document.addEventListener('click',function(e){
   else if(act==='bkno'){ui.restore=null;render()}
   else if(act==='bkok'){if(ui.restore){S.days=ui.restore.days;S.credits=ui.restore.credits;S.loans=ui.restore.loans;lsSave();ui.restore=null;render();toast('ব্যাকআপ ফেরত আনা হয়েছে')}}
   else if(act==='install'){if(deferredInstall){deferredInstall.prompt();deferredInstall=null;render()}else{ui.installHelp=!ui.installHelp;render()}}
+  else if(act==='synctoggle'){ui.syncPanel=!ui.syncPanel;ui.joinPending=null;render()}
+  else if(act==='syncon')syncEnable();
+  else if(act==='syncjoin')syncJoin();
+  else if(act==='syncjoinno'){ui.joinPending=null;render()}
+  else if(act==='syncjoinok'){if(ui.joinPending)doJoin(ui.joinPending.url,ui.joinPending.code)}
+  else if(act==='synccopy'){var scode=encSync(SYNC.url,SYNC.code);try{navigator.clipboard.writeText(scode).then(function(){toast('কোড কপি হয়েছে')},function(){toast('কপি হয়নি। কোডটা চেপে ধরে কপি করুন।')})}catch(err2){toast('কপি হয়নি। কোডটা চেপে ধরে কপি করুন।')}}
+  else if(act==='syncoffask'){if(ui.sure==='syncoff'){ui.sure=null;syncOff()}else{ui.sure='syncoff';clearTimeout(sureTimer);sureTimer=setTimeout(function(){ui.sure=null;render()},3000);render()}}
   else if(act==='lkset')lkSet();
   else if(act==='lkopen')lkOpen();
   else if(act==='pwsave')pwSave();
@@ -1123,7 +1296,7 @@ render();
   var c=window.claude;
   try{dlcap=c&&c.use?await c.use('downloads'):null}catch(e){dlcap=null}
   try{db=c&&c.use?await c.use('db'):null}catch(e){db=null}
-  if(!db){lsLoad();ui.loaded=true;try{if(STANDALONE&&navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}startLock();return}
+  if(!db){lsLoad();ui.loaded=true;try{if(STANDALONE&&navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}startLock();if(STANDALONE&&SYNC.on)syncConnect();return}
   syncMode='cloud';
   startLock();
   var got={days:false,credits:false,loans:false},timer=setTimeout(function(){if(!ui.loaded){toast('ডাটা এখনো আসেনি। ইন্টারনেট দেখুন।')}},10000);
