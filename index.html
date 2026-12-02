@@ -129,6 +129,7 @@ input.big{height:54px;font-size:1.5rem;font-weight:700}
 .hgrid div{display:flex;flex-direction:column}
 .hgrid small{color:var(--muted);font-size:.75rem}
 .hgrid b{font-weight:600;overflow-wrap:anywhere}
+.why{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}.why summary{cursor:pointer;color:var(--accent);font-weight:600}
 .mgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .mgrid div{display:flex;flex-direction:column}
 .mgrid small{color:var(--muted)}
@@ -316,7 +317,7 @@ function decSync(t){
   return null;
 }
 function newCode(){var a=new Uint8Array(20);crypto.getRandomValues(a);var abc='abcdefghjkmnpqrstuvwxyz23456789',t='';for(var i=0;i<a.length;i++)t+=abc[a[i]%abc.length];return t}
-function normDoc(d){if(!d||typeof d!=='object')return d;['purchases','expenses','transfers','home','payments'].forEach(function(k){var v=d[k];if(v&&typeof v==='object'&&!Array.isArray(v))d[k]=Object.keys(v).sort(function(a,b){return +a-+b}).map(function(x){return v[x]})});return d}
+function normDoc(d){if(!d||typeof d!=='object')return d;['purchases','expenses','transfers','home','payments','supPays'].forEach(function(k){var v=d[k];if(v&&typeof v==='object'&&!Array.isArray(v))d[k]=Object.keys(v).sort(function(a,b){return +a-+b}).map(function(x){return v[x]})});return d}
 function mkey(it){return (it&&typeof it==='object'&&it.id!=null)?'i:'+it.id:'j:'+JSON.stringify(it)}
 function mergeArr(b,l,r){
   var bm={},lm={},rm={};
@@ -488,7 +489,7 @@ function tkind(t){return t.kind&&KINDS[t.kind]?t.kind:(t.dir==='in'?'own':'other
 
 var lock={state:'loading',loaded:false,doc:null,fails:0,until:0,slow:false,msg:'',err:false};
 var S={days:{},credits:{},loans:{}};
-var ui={tab:'today',date:todayKey(),month:todayKey().slice(0,7),collect:null,repay:null,stmt:null,sure:null,psel:null,help:false,pw:false,installHelp:false,restore:null,syncPanel:false,joinPending:null,loaded:false};
+var ui={suppay:null,tab:'today',date:todayKey(),month:todayKey().slice(0,7),collect:null,repay:null,stmt:null,sure:null,psel:null,help:false,pw:false,installHelp:false,restore:null,syncPanel:false,joinPending:null,loaded:false};
 var db=null,dlcap=null,syncMode='local',sureTimer=null;
 var STANDALONE=!!window.__STANDALONE,deferredInstall=null;
 var isInstalled=!!((window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true);
@@ -503,12 +504,12 @@ function persist(path,data){
 var tt;
 function toast(m){var t=document.getElementById('toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(function(){t.hidden=true},2600)}
 
-function emptyDay(){return {opening:null,closing:null,purchases:[],expenses:[],transfers:[],gapNote:null,gapKind:null}}
+function emptyDay(){return {opening:null,closing:null,purchases:[],expenses:[],transfers:[],supPays:[],gapNote:null,gapKind:null}}
 /* older days kept home expenses apart: they are read as ordinary expenses */
-function getDay(k){var d=S.days[k];if(!d)return emptyDay();return Object.assign(emptyDay(),d,{purchases:d.purchases||[],expenses:(d.expenses||[]).concat(d.home||[]),transfers:d.transfers||[]})}
+function getDay(k){var d=S.days[k];if(!d)return emptyDay();return Object.assign(emptyDay(),d,{purchases:d.purchases||[],expenses:(d.expenses||[]).concat(d.home||[]),transfers:d.transfers||[],supPays:d.supPays||[]})}
 function touchDay(k){
   var d=S.days[k];if(!d){d=S.days[k]=emptyDay()}
-  d.purchases=d.purchases||[];d.expenses=d.expenses||[];d.transfers=d.transfers||[];
+  d.purchases=d.purchases||[];d.expenses=d.expenses||[];d.transfers=d.transfers||[];d.supPays=d.supPays||[];
   if(d.home){d.expenses=d.expenses.concat(d.home);delete d.home}
   return d;
 }
@@ -521,15 +522,15 @@ function sum(a){return (a||[]).reduce(function(s,x){return s+x.amt},0)}
 function cname(c){return c.product||c.reason||'বাকি'}
 
 function calc(k){
-  var d=getDay(k),P=sum(d.purchases),E=sum(d.expenses),G=0,C=0,B=0,R=0;
+  var d=getDay(k),P=sum(d.purchases.filter(function(x){return !x.sup})),Pc=sum(d.purchases.filter(function(x){return !!x.sup})),Sp=sum(d.supPays),Sd=(d.supPays||[]).reduce(function(a,x){return a+(x.disc||0)},0),E=sum(d.expenses),G=0,C=0,B=0,R=0;
   function ts(kind){return sum(d.transfers.filter(function(t){return tkind(t)===kind}))}
   var Osave=ts('save'),Ohome=ts('home'),Oother=ts('other_out'),Iwd=ts('withdraw'),Iown=ts('own'),Ihb=ts('home_back');
   var O=Osave+Ohome+Oother,I=Iwd+Iown+Ihb;
   Object.keys(S.credits).forEach(function(id){var c=S.credits[id];if(c.date===k)G+=c.amt;(c.payments||[]).forEach(function(p){if(p.date===k)C+=p.amt})});
   Object.keys(S.loans).forEach(function(id){var c=S.loans[id];if(c.date===k)B+=c.amt;(c.payments||[]).forEach(function(p){if(p.date===k)R+=p.amt})});
   var done=d.opening!=null&&d.closing!=null;
-  var cashIn=done?d.closing-d.opening+P+E+R+O-B-I:null;
-  return {d:d,P:P,E:E,G:G,C:C,B:B,R:R,O:O,I:I,Osave:Osave,Ohome:Ohome,Oother:Oother,Iwd:Iwd,Iown:Iown,Ihb:Ihb,done:done,cashIn:cashIn,fresh:done?cashIn-C:null,total:done?cashIn+G:null};
+  var cashIn=done?d.closing-d.opening+P+E+R+Sp+O-B-I:null;
+  return {d:d,P:P,Pc:Pc,Pt:P+Pc,Sp:Sp,Sd:Sd,E:E,G:G,C:C,B:B,R:R,O:O,I:I,Osave:Osave,Ohome:Ohome,Oother:Oother,Iwd:Iwd,Iown:Iown,Ihb:Ihb,done:done,cashIn:cashIn,fresh:done?cashIn-C:null,total:done?cashIn+G:null};
 }
 function prevClosing(k){
   var best=null;Object.keys(S.days).forEach(function(x){if(x<k&&S.days[x].closing!=null&&(best===null||x>best))best=x});
@@ -560,7 +561,10 @@ function dayRows(k,detail){
   if(c.Iwd)row('লক্ষ্মী ভাণ্ডার থেকে তোলা','+ '+fmt(c.Iwd),'inn');
   if(c.Ihb)row('অস্থায়ী জমা থেকে আনা','+ '+fmt(c.Ihb),'inn');
   if(c.Iown)row('নিজের টাকা ক্যাশে যোগ','+ '+fmt(c.Iown),'inn');
-  row('মাল ক্রয়','− '+fmt(c.P),'out');
+  row(c.Pc?'মাল ক্রয় (নগদে)':'মাল ক্রয়','− '+fmt(c.P),'out');
+  if(c.Pc)R.push({t:'sub',l:'বাকিতে আনা মাল (ক্যাশ কমেনি)',v:fmt(c.Pc)});
+  if(c.Sp)row('পাইকারকে টাকা দিলাম','− '+fmt(c.Sp),'out');
+  if(c.Sd)R.push({t:'sub',l:'পাইকারের ছাড় (ক্যাশ যায়নি)',v:fmt(c.Sd)});
   row('খরচ','− '+fmt(c.E),'out');
   if(c.R)row('ধার ফেরত','− '+fmt(c.R),'out');
   if(c.Osave)row('লক্ষ্মী ভাণ্ডারে জমা','− '+fmt(c.Osave),'out');
@@ -579,7 +583,8 @@ function dayRows(k,detail){
   if(detail){
     function head(l){R.push({t:'head',l:l})}
     function item(l,s,v,cls){R.push({t:'item',l:l,s:s||'',v:v,c:cls||''})}
-    if(d.purchases.length){head('মাল ক্রয়');d.purchases.forEach(function(p){item(p.note,hasQty(p)?qtyText(p.qty,p.unit)+' · '+perText(p.qty,p.unit,p.amt):'',fmt(p.amt),'out')})}
+    if(d.purchases.length){head('মাল ক্রয়');d.purchases.forEach(function(p){item(p.note,(p.sup?'বাকি · '+p.sup+(hasQty(p)?' · ':''):'')+(hasQty(p)?qtyText(p.qty,p.unit)+' · '+perText(p.qty,p.unit,p.amt):''),fmt(p.amt),p.sup?'cr':'out')})}
+    if(d.supPays.length){head('পাইকারকে টাকা দিলাম');d.supPays.forEach(function(x){item(x.sup,x.disc?'ছাড় '+fmt(x.disc):'',fmt(x.amt),'out')})}
     if(d.expenses.length){head('খরচ');d.expenses.forEach(function(p){item(p.note,'',fmt(p.amt),'out')})}
     var loans=Object.keys(S.loans).map(function(id){return S.loans[id]}).filter(function(x){return x.date===k});
     if(loans.length){head('ধার নেওয়া');loans.forEach(function(x){item(x.lender,x.note,fmt(x.amt),'inn')})}
@@ -599,13 +604,13 @@ function monthAgg(m){
   Object.keys(S.credits).forEach(function(id){var c=S.credits[id];keys[c.date]=1;(c.payments||[]).forEach(function(p){keys[p.date]=1})});
   Object.keys(S.loans).forEach(function(id){var c=S.loans[id];keys[c.date]=1;(c.payments||[]).forEach(function(p){keys[p.date]=1})});
   var list=Object.keys(keys).filter(function(k){return k.slice(0,7)===m}).sort();
-  var T={cash:0,cred:0,P:0,E:0,C:0,n:0,save:0,wd:0};
-  var F={start:null,end:null,cashIn:0,B:0,P:0,E:0,R:0,Osave:0,Ohome:0,Oother:0,Iwd:0,Iown:0,Ihb:0,gap:0,n:0},prevDone=null;
+  var T={cash:0,cred:0,P:0,Pc:0,Pt:0,Pund:0,Sp:0,E:0,C:0,n:0,save:0,wd:0};
+  var F={start:null,end:null,cashIn:0,B:0,P:0,Sp:0,E:0,R:0,Osave:0,Ohome:0,Oother:0,Iwd:0,Iown:0,Ihb:0,gap:0,n:0},prevDone=null;
   list.forEach(function(k){
-    var c=calc(k);T.P+=c.P;T.E+=c.E;T.C+=c.C;T.cred+=c.G;if(c.done){T.cash+=c.cashIn;T.n++}
+    var c=calc(k);T.P+=c.P;T.Pc+=c.Pc;T.Pt+=c.Pt;T.Sp+=c.Sp;if(!c.done)T.Pund+=c.Pt;T.E+=c.E;T.C+=c.C;T.cred+=c.G;if(c.done){T.cash+=c.cashIn;T.n++}
     if(c.done){
       if(F.start===null)F.start=c.d.opening;
-      F.end=c.d.closing;F.cashIn+=c.cashIn;F.B+=c.B;F.P+=c.P;F.E+=c.E;F.R+=c.R;F.Osave+=c.Osave;F.Ohome+=c.Ohome;F.Oother+=c.Oother;F.Iwd+=c.Iwd;F.Iown+=c.Iown;F.Ihb+=c.Ihb;F.n++;
+      F.end=c.d.closing;F.cashIn+=c.cashIn;F.B+=c.B;F.P+=c.P;F.Sp+=c.Sp;F.E+=c.E;F.R+=c.R;F.Osave+=c.Osave;F.Ohome+=c.Ohome;F.Oother+=c.Oother;F.Iwd+=c.Iwd;F.Iown+=c.Iown;F.Ihb+=c.Ihb;F.n++;
       if(prevDone!==null)F.gap+=c.d.opening-prevDone;
       prevDone=c.d.closing;
     }
@@ -617,14 +622,15 @@ function monthRows(m,detail){
   var A=monthAgg(m),F=A.F,T=A.T,R=[];
   function row(l,v,cls){R.push({t:'row',l:l,v:v,c:cls||''})}
   if(!F.n)return [{t:'note',l:'এই মাসে শুরু ও শেষ ক্যাশ লেখা কোনো দিন নেই।'}];
-  var calcEnd=F.start+F.cashIn+F.B+F.Iwd+F.Iown+F.Ihb-F.P-F.E-F.R-F.Osave-F.Ohome-F.Oother+F.gap;
+  var calcEnd=F.start+F.cashIn+F.B+F.Iwd+F.Iown+F.Ihb-F.P-F.Sp-F.E-F.R-F.Osave-F.Ohome-F.Oother+F.gap;
   row('মাসের শুরুতে ক্যাশ',fmt(F.start));
   row('নগদ বিক্রি (বাকি আদায়সহ)','+ '+fmt(F.cashIn),'inn');
   if(F.B)row('ধার নেওয়া','+ '+fmt(F.B),'inn');
   if(F.Iwd)row('লক্ষ্মী ভাণ্ডার থেকে তোলা','+ '+fmt(F.Iwd),'inn');
   if(F.Ihb)row('অস্থায়ী জমা থেকে আনা','+ '+fmt(F.Ihb),'inn');
   if(F.Iown)row('নিজের টাকা ক্যাশে যোগ','+ '+fmt(F.Iown),'inn');
-  row('মাল ক্রয়','− '+fmt(F.P),'out');
+  row(T.Pc?'মাল ক্রয় (নগদে)':'মাল ক্রয়','− '+fmt(F.P),'out');
+  if(F.Sp)row('পাইকারকে টাকা দিলাম','− '+fmt(F.Sp),'out');
   row('খরচ','− '+fmt(F.E),'out');
   if(F.R)row('ধার ফেরত','− '+fmt(F.R),'out');
   if(F.Osave)row('লক্ষ্মী ভাণ্ডারে জমা','− '+fmt(F.Osave),'out');
@@ -638,7 +644,7 @@ function monthRows(m,detail){
   else R.push({t:'warn',l:'হিসাব মেলেনি: ফারাক '+fmt(F.end-calcEnd)+'।'});
   if(detail){
     R.push({t:'head',l:'মাসের সারাংশ'});
-    row('নগদ বিক্রি',fmt(T.cash),'inn');row('বাকিতে বিক্রি',fmt(T.cred),'cr');row('মাল ক্রয়',fmt(T.P),'out');row('খরচ',fmt(T.E),'out');row('বাকি আদায়',fmt(T.C),'inn');
+    row('নগদ বিক্রি',fmt(T.cash),'inn');row('বাকিতে বিক্রি',fmt(T.cred),'cr');row('মাল ক্রয় (মোট)',fmt(T.Pt),'out');if(T.Pc)row('এর মধ্যে বাকিতে',fmt(T.Pc),'cr');if(T.Sp)row('পাইকারকে টাকা দিয়েছি',fmt(T.Sp),'out');row('খরচ',fmt(T.E),'out');row('বাকি আদায়',fmt(T.C),'inn');
     row('এই মাসে লক্ষ্মী ভাণ্ডারে জমা',fmt(T.save),'inn');
     if(T.wd)row('লক্ষ্মী ভাণ্ডার থেকে তুলেছি',fmt(T.wd),'out');
     var BB=bucketBal();
@@ -778,23 +784,32 @@ function dateBar(k){
   (k!==t?'<button class="todaybtn" data-act="today">আজ</button>':'')+'</div>';
 }
 function delBtn(sec,id){var sure=ui.sure===sec+':'+id;return '<button class="del'+(sure?' sure':'')+'" data-act="del" data-sec="'+sec+'" data-id="'+id+'">'+(sure?'মুছবেন?':'মুছুন')+'</button>'}
+function payPick(){
+  var cur=(document.getElementById('f-purchases-pay')||{}).value==='credit';
+  return '<select class="f full" id="f-purchases-pay" aria-label="নগদ না বাকি"><option value="cash"'+(cur?'':' selected')+'>নগদে কিনলাম (ক্যাশ থেকে টাকা গেল)</option><option value="credit"'+(cur?' selected':'')+'>বাকিতে কিনলাম (টাকা পরে দেব)</option></select>'+
+  (cur?'<input class="f full" id="f-purchases-sup" data-sec="purchases" list="dl-suppliers" placeholder="পাইকারের নাম" autocomplete="off">':'');
+}
 function sec(title,key,list,ph,cls,withQty){
   var total=sum(list);
   var items=list.length?'<ul class="items">'+list.map(function(it){
     var sub=hasQty(it)?'<small>'+esc(qtyText(it.qty,it.unit))+' · '+perText(it.qty,it.unit,it.amt)+'</small>':'';
-    return '<li><span class="t">'+esc(it.note)+sub+'</span><span class="a num '+cls+'">'+fmt(it.amt)+'</span>'+delBtn(key,it.id)+'</li>';
+    if(it.sup)sub+='<small>বাকিতে · পাইকার: '+esc(it.sup)+' (ক্যাশ কমেনি)</small>';
+    return '<li><span class="t">'+esc(it.note)+sub+'</span><span class="a num '+(it.sup?'cr':cls)+'">'+fmt(it.amt)+'</span>'+delBtn(key,it.id)+'</li>';
   }).join('')+'</ul>':'<p class="hint">এখনো কিছু লেখা হয়নি।</p>';
   var form;
   if(withQty){
     form='<div class="form qf"><input class="f full" id="f-'+key+'-note" data-sec="'+key+'" list="dl-products" placeholder="'+ph+'" autocomplete="off">'+
     '<input class="f num" id="f-'+key+'-qty" data-sec="'+key+'" inputmode="decimal" placeholder="পরিমাণ" autocomplete="off">'+unitSel('f-'+key+'-unit','kg')+
     '<input class="f num" id="f-'+key+'-amt" data-sec="'+key+'" inputmode="numeric" placeholder="মোট টাকা" autocomplete="off">'+
+    (key==='purchases'?payPick():'')+
     '<button class="btn alt full" data-act="add" data-sec="'+key+'">যোগ করুন</button></div>';
   }else{
     form='<div class="form"><input class="f" id="f-'+key+'-note" data-sec="'+key+'" placeholder="'+ph+'" autocomplete="off">'+
     '<input class="f num" id="f-'+key+'-amt" data-sec="'+key+'" inputmode="numeric" placeholder="টাকা" autocomplete="off">'+
     '<button class="btn alt full" data-act="add" data-sec="'+key+'">যোগ করুন</button></div>';
   }
+  var credSum=key==='purchases'?sum(list.filter(function(x){return !!x.sup})):0;
+  if(credSum)items+='<p class="hint">এর মধ্যে '+fmt(credSum)+' বাকিতে আনা, ওই টাকা ক্যাশ থেকে কাটেনি। টাকা দেওয়ার দিন নিচের “পাইকারকে টাকা দিলাম” অংশে লিখবেন।</p>';
   var extra=(key==='expenses'&&list.length)?'<button class="btn alt" data-act="dlexp">খরচের রসিদ ছবি ডাউনলোড করুন</button>':'';
   return '<section class="card"><h2><span>'+title+'</span><span class="sub num '+cls+'">'+fmt(total)+'</span></h2>'+items+form+extra+'</section>';
 }
@@ -876,6 +891,7 @@ function viewToday(){
   h+=sec('খরচ','expenses',d.expenses,'কিসের বাবদ খরচ','out',false);
   h+=loanSec(k);
   h+=repaidTodaySec(k);
+  h+=supPaidTodaySec(k);
   h+=transferSec(k,d);
   h+=creditSec(k);
   h+=paidTodaySec(k);
@@ -956,6 +972,71 @@ function viewPayables(){
   return h;
 }
 
+/* suppliers: goods bought on credit, paid later */
+function supStats(){
+  var map={};
+  function get(n){var key=pkey(n);if(!key)return null;return map[key]||(map[key]={key:key,name:String(n).trim(),bills:[],pays:[],bought:0,paid:0,disc:0,bal:0})}
+  Object.keys(S.days).forEach(function(k){
+    var d=getDay(k);
+    d.purchases.forEach(function(p){if(!p.sup)return;var m=get(p.sup);if(!m)return;m.bills.push({date:k,id:p.id,note:p.note,qty:p.qty,unit:p.unit,amt:p.amt});m.bought+=p.amt});
+    d.supPays.forEach(function(x){var m=get(x.sup);if(!m)return;m.pays.push({date:k,id:x.id,amt:x.amt||0,disc:x.disc||0});m.paid+=x.amt||0;m.disc+=x.disc||0});
+  });
+  Object.keys(map).forEach(function(x){var m=map[x];m.bal=m.bought-m.paid-m.disc;
+    m.bills.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});m.pays.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0})});
+  return map;
+}
+function supTotal(){var m=supStats();return Object.keys(m).reduce(function(s,x){return s+Math.max(0,m[x].bal)},0)}
+function supRows(g){
+  var R=[];
+  g.bills.forEach(function(b){R.push({t:'item',l:b.note,s:shortDate(b.date)+(hasQty(b)?' · '+qtyText(b.qty,b.unit):''),v:fmt(b.amt),c:'cr'})});
+  R.push({t:'solid'});
+  R.push({t:'row',l:'মোট বাকিতে এনেছি',v:fmt(g.bought)});
+  g.pays.forEach(function(x){R.push({t:'row',l:shortDate(x.date)+' টাকা দিয়েছি'+(x.disc?' (ছাড় '+fmt(x.disc)+')':''),v:'− '+fmt(x.amt+x.disc),c:'inn'})});
+  R.push({t:'total',l:'মোট দেনা আছে',v:fmt(g.bal)});
+  return R;
+}
+function supPaidTodaySec(k){
+  var d=getDay(k),total=sum(d.supPays),st=supStats(),due=supTotal();
+  var body=d.supPays.length?'<ul class="items">'+d.supPays.map(function(x){
+    var m=st[pkey(x.sup)],done=m&&m.bal<=0;
+    return '<li><span class="t">'+esc(x.sup)+'<small>'+(x.disc?'ছাড় '+esc(fmt(x.disc))+' · ':'')+(done?'পুরো শোধ':'আংশিক শোধ')+'</small></span><span class="a num out">− '+fmt(x.amt)+'</span>'+delBtn('supPays',x.id)+'</li>';
+  }).join('')+'</ul>':'<p class="hint">আজ পাইকারকে কোনো টাকা দেওয়া হয়নি।</p>';
+  return '<section class="card"><h2><span>পাইকারকে টাকা দিলাম</span><span class="sub num out">'+fmt(total)+'</span></h2>'+body+
+  (due>0?'<p class="hint">এখন পাইকারদের কাছে মোট দেনা '+fmt(due)+'।</p>':'')+
+  '<button class="linkbtn" data-act="tab" data-tab="ledger">পাওনা-দেনা খুলে টাকা দেওয়া লিখুন</button></section>';
+}
+function viewSuppliers(){
+  var st=supStats(),open=[],done=[];
+  Object.keys(st).forEach(function(x){(st[x].bal>0?open:done).push(st[x])});
+  open.sort(function(a,b){return a.name.localeCompare(b.name,'bn')});
+  var total=open.reduce(function(s,m){return s+m.bal},0);
+  var h='<div class="sechd" style="margin-top:18px">পাইকারের কাছে দেনা (বাকিতে কেনা)</div><section class="card"><h2><span>মোট দেনা</span></h2><div class="bigtotal num out">'+fmt(total)+'</div><p class="hint">'+toBn(open.length)+' জন পাইকারকে টাকা দিতে হবে। বাকিতে মাল আনলে “আজ” ট্যাবের মাল ক্রয়ে “বাকিতে কিনলাম” বেছে পাইকারের নাম দিন। টাকা দিলে এখানে লিখুন, ওই দিনের ক্যাশ থেকে বাদ যাবে।</p>'+
+  '<p class="note">টাকা দেওয়া লেখা হবে '+esc(longDate(ui.date))+' তারিখের হিসাবে। তারিখ বদলাতে “আজ” ট্যাব থেকে দিন বদলান।</p></section>';
+  if(!open.length)h+='<section class="card"><p class="hint">কোনো পাইকারকে টাকা দেওয়া বাকি নেই।</p></section>';
+  open.forEach(function(g){
+    var ek=encodeURIComponent(g.key);
+    h+='<section class="card cust"><div class="cust-h"><span>'+esc(g.name)+'</span><span class="num out">'+fmt(g.bal)+'</span></div>';
+    g.bills.forEach(function(b){
+      h+='<div class="entry"><div class="top"><span>'+esc(b.note)+(hasQty(b)?' · '+esc(qtyText(b.qty,b.unit)):'')+'<br><span class="hint">'+esc(shortDate(b.date))+' · বাকিতে আনা</span></span><span class="num cr" style="font-weight:600;white-space:nowrap">'+fmt(b.amt)+'</span></div></div>';
+    });
+    if(g.pays.length)h+='<p class="hint" style="margin-top:6px">এ পর্যন্ত দিয়েছি '+fmt(g.paid)+(g.disc?' · ছাড় '+fmt(g.disc):'')+'</p>';
+    if(ui.suppay===g.key){
+      h+='<div class="form" style="margin-top:8px"><input class="f num" id="f-suppay" inputmode="numeric" value="'+toBn(g.bal)+'" aria-label="কত টাকা দিলেন"><input class="f num" id="f-supdisc" inputmode="numeric" placeholder="ছাড়" aria-label="ছাড় (থাকলে)" autocomplete="off"></div>'+
+      '<p class="hint">বামে যত টাকা দিলেন, ডানে পাইকার ছাড় দিলে ছাড়ের অঙ্ক (না থাকলে ফাঁকা)।</p>'+
+      '<div class="acts" style="margin-top:8px"><button class="btn sm" data-act="suppayok" data-key="'+ek+'">টাকা দেওয়া লিখুন</button><button class="btn sm alt" data-act="suppayno">বাতিল</button></div>';
+    }else{
+      h+='<div class="acts" style="margin-top:8px"><button class="btn sm" data-act="suppay" data-key="'+ek+'">টাকা দিয়েছি</button><button class="btn sm alt" data-act="dlsup" data-key="'+ek+'">রসিদ ছবি</button></div>';
+    }
+    h+='</section>';
+  });
+  if(done.length){
+    h+='<section class="card"><h2><span>পুরো শোধ হয়েছে</span></h2>';
+    done.forEach(function(g){h+='<div class="cust"><div class="cust-h paid"><span>'+esc(g.name)+'</span><span class="num">'+fmt(g.bought)+'</span></div></div>'});
+    h+='</section>';
+  }
+  return h;
+}
+
 /* savings */
 function bucketBal(){
   var L=0,T=0,places={};
@@ -981,7 +1062,8 @@ function viewSavings(){
   var B=bucketBal(),lc=prevClosing('9999-12-31'),cash=lc?lc.v:0,rec=0,pay=0;
   Object.keys(S.credits).forEach(function(id){rec+=remainOf(S.credits[id])});
   Object.keys(S.loans).forEach(function(id){pay+=remainOf(S.loans[id])});
-  var net=cash+B.L+B.T+rec-pay;
+  var sdue=supTotal();
+  var net=cash+B.L+B.T+rec-pay-sdue;
   function rw(l,v,cls){return '<div class="rrow"><span>'+l+'</span><span class="num '+(cls||'')+'">'+v+'</span></div>'}
   var h='<section class="card"><h2><span>আমি এখন মোট কত টাকার মালিক</span></h2><div class="bigtotal num '+(net<0?'out':'inn')+'">'+fmt(net)+'</div>'+
   rw('দোকানের ক্যাশ'+(lc?' ('+esc(shortDate(lc.k))+'-এর শেষ ক্যাশ)':''),fmt(cash))+
@@ -989,6 +1071,7 @@ function viewSavings(){
   rw('অস্থায়ী জমা (বাসায়)',fmt(B.T),'inn')+
   rw('কাস্টমারের কাছে পাওনা','+ '+fmt(rec),'cr')+
   rw('ধার দেনা','− '+fmt(pay),'out')+
+  rw('পাইকারের কাছে দেনা (বাকিতে কেনা)','− '+fmt(sdue),'out')+
   '<p class="hint">দোকানের মালপত্রের (স্টকের) দাম এখানে ধরা হয়নি।</p></section>';
   h+='<section class="card"><h2><span>জমা / তোলা লিখুন</span></h2><p class="note">'+esc(longDate(ui.date))+' তারিখের হিসাবে লেখা হবে। টাকাটা ওই দিনের ক্যাশ থেকে বাদ যাবে (তুললে বা আনলে যোগ হবে), খরচ ধরা হবে না।</p>'+
   '<div class="form">'+kindOptions('f-sv-kind',['save','home','withdraw','home_back'],'save')+
@@ -1079,11 +1162,14 @@ function viewHistory(){
   h+='<section class="card"><h2><span>এই মাসের মোট</span></h2><div class="mgrid">'+
   '<div><small>নগদ বিক্রি</small><b class="num inn">'+fmt(T.cash)+'</b></div>'+
   '<div><small>বাকিতে বিক্রি</small><b class="num cr">'+fmt(T.cred)+'</b></div>'+
-  '<div><small>মাল ক্রয়</small><b class="num out">'+fmt(T.P)+'</b></div>'+
+  '<div><small>মাল ক্রয়</small><b class="num out">'+fmt(T.Pt)+'</b></div>'+
   '<div><small>খরচ</small><b class="num out">'+fmt(T.E)+'</b></div>'+
   '<div><small>বাকি আদায়</small><b class="num inn">'+fmt(T.C)+'</b></div>'+
   '<div><small>লক্ষ্মী ভাণ্ডারে জমা</small><b class="num inn">'+fmt(T.save)+'</b></div></div>'+
-  '<p class="hint">নগদ বিক্রির হিসাব শুধু সেই দিনগুলোর, যেদিন শুরু ও শেষের ক্যাশ লেখা হয়েছে ('+toBn(T.n)+' দিন)।</p></section>';
+  '<p class="hint">নগদ বিক্রির হিসাব শুধু সেই দিনগুলোর, যেদিন শুরু ও শেষের ক্যাশ লেখা হয়েছে ('+toBn(T.n)+' দিন)।</p>'+
+  (T.Pund>0?'<p class="warn" style="margin:8px 0 0">মাল ক্রয়ের '+fmt(T.Pund)+' এমন দিনের, যেদিনের শেষ ক্যাশ লেখা হয়নি। ওই দিনের বিক্রি এখনো ধরা হয়নি, তাই ক্রয় বেশি আর বিক্রি কম দেখাচ্ছে। শেষ ক্যাশ লিখলে মিলে যাবে।</p>':'')+
+  (T.Pc>0?'<p class="hint" style="margin:8px 0 0">বাকিতে আনা মাল '+fmt(T.Pc)+(T.Sp?', পাইকারকে টাকা দিয়েছি '+fmt(T.Sp):'')+'। বাকির মাল আনার দিন ক্যাশ কমে না, টাকা দেওয়ার দিন কমে।</p>':'')+
+  '<details class="why"><summary>বিক্রি কীভাবে বের হয়?</summary><p class="hint" style="margin:6px 0 0">বিক্রি = রাতের ক্যাশ − সকালের ক্যাশ + ওই দিনের ক্রয় ও খরচ। মাল কেনা হয় দোকানের ক্যাশ থেকে, বিক্রির টাকা থেকে নয়। তাই সকালে ক্যাশে যথেষ্ট টাকা থাকলে বিক্রির চেয়ে বেশি টাকার মালও কেনা যায়, তখন ক্যাশ কমে আর মাল বাড়ে।</p></details></section>';
   if(A.F.n){
     h+='<div class="receipt"><h3>মাসের টাকার প্রবাহ</h3><p class="meta">'+esc(monthName(m))+' · '+toBn(A.F.n)+' দিনের হিসাব</p>'+rowsHtml(monthRows(m,false))+'</div>'+
     '<button class="btn" data-act="dlmonth">মাসের রসিদ ছবি হিসেবে ডাউনলোড করুন</button>';
@@ -1095,7 +1181,7 @@ function viewHistory(){
     if(g&&g.gap){var gkind=c.d.gapKind&&KINDS[c.d.gapKind]?KINDS[c.d.gapKind].s:'';gl='<p class="hint">আগের রাতের ফারাক '+(g.gap>0?'+ ':'− ')+fmt(Math.abs(g.gap))+(gkind||c.d.gapNote?' ('+esc([gkind,c.d.gapNote].filter(Boolean).join(', '))+')':'')+'</p>'}
     if(c.Osave)gl+='<p class="hint">লক্ষ্মী ভাণ্ডারে জমা '+fmt(c.Osave)+'</p>';
     h+='<button class="hrow" data-act="openday" data-k="'+k+'"><div class="hd"><span>'+esc(shortDate(k))+'</span><span class="num">'+(c.d.closing!=null?'শেষ ক্যাশ '+fmt(c.d.closing):'শেষ ক্যাশ লেখা হয়নি')+'</span></div>'+
-    '<div class="hgrid"><div><small>বিক্রি</small><b class="num inn">'+(c.done?fmt(c.total):'—')+'</b></div><div><small>ক্রয়</small><b class="num out">'+fmt(c.P)+'</b></div><div><small>খরচ</small><b class="num out">'+fmt(c.E)+'</b></div><div><small>বাকি দিলাম</small><b class="num cr">'+fmt(c.G)+'</b></div></div>'+gl+'</button>';
+    '<div class="hgrid"><div><small>বিক্রি</small><b class="num inn">'+(c.done?fmt(c.total):'—')+'</b></div><div><small>ক্রয়</small><b class="num out">'+fmt(c.Pt)+'</b></div><div><small>খরচ</small><b class="num out">'+fmt(c.E)+'</b></div><div><small>বাকি দিলাম</small><b class="num cr">'+fmt(c.G)+'</b></div></div>'+gl+'</button>';
   });
   return h;
 }
@@ -1112,17 +1198,17 @@ function tabs(){
 }
 function datalists(){
   function dl(id,arr){var seen={},o=[];arr.forEach(function(n){var k=pkey(n);if(k&&!seen[k]){seen[k]=1;o.push(String(n).trim())}});return '<datalist id="'+id+'">'+o.map(function(n){return '<option value="'+esc(n)+'">'}).join('')+'</datalist>'}
-  var prods=[],cust=[],lend=[],pl=[];
-  Object.keys(S.days).forEach(function(k){var d=getDay(k);d.purchases.forEach(function(p){prods.push(p.note)});d.transfers.forEach(function(t){var kd=tkind(t);if(KINDS[kd].b==='L')pl.push(t.note)});if(d.gapNote)pl.push(d.gapNote)});
+  var prods=[],cust=[],lend=[],pl=[],sups=[];
+  Object.keys(S.days).forEach(function(k){var d=getDay(k);d.purchases.forEach(function(p){prods.push(p.note);if(p.sup)sups.push(p.sup)});d.transfers.forEach(function(t){var kd=tkind(t);if(KINDS[kd].b==='L')pl.push(t.note)});if(d.gapNote)pl.push(d.gapNote)});
   Object.keys(S.credits).forEach(function(id){var c=S.credits[id];cust.push(c.customer);if(c.product)prods.push(c.product)});
   Object.keys(S.loans).forEach(function(id){lend.push(S.loans[id].lender)});
-  return dl('dl-products',prods)+dl('dl-customers',cust)+dl('dl-lenders',lend)+dl('dl-places',pl);
+  return dl('dl-products',prods)+dl('dl-customers',cust)+dl('dl-lenders',lend)+dl('dl-places',pl)+dl('dl-suppliers',sups);
 }
 function render(){
   var root=document.getElementById('root');
   var keep={};Array.prototype.forEach.call(root.querySelectorAll('input[id^="f-"],select[id^="f-"],input[id^="lk-"]'),function(i){keep[i.id]=i.value});
   var a=document.activeElement,fid=a&&a.id,ss=a&&a.selectionStart;
-  var body=lock.state!=='open'?'':(ui.tab==='today'?viewToday():ui.tab==='ledger'?viewReceivables()+viewPayables():ui.tab==='savings'?viewSavings():ui.tab==='products'?viewProducts():viewHistory());
+  var body=lock.state!=='open'?'':(ui.tab==='today'?viewToday():ui.tab==='ledger'?viewReceivables()+viewPayables()+viewSuppliers():ui.tab==='savings'?viewSavings():ui.tab==='products'?viewProducts():viewHistory());
   var banner=(!ui.loaded&&syncMode==='cloud')?'<p class="note">সংরক্ষিত হিসাব আনা হচ্ছে…</p>':'';
   root.innerHTML=lock.state!=='open'?lockHtml():brandHtml()+banner+body+footerHtml()+tabs()+datalists();
   Object.keys(keep).forEach(function(id){var el=document.getElementById(id);if(el&&id!=='f-collect'&&id!=='f-repay')el.value=keep[id]});
@@ -1176,11 +1262,13 @@ function addEntry(sec){
   }
   var note=val('f-'+sec+'-note').trim(),amt=num(val('f-'+sec+'-amt'));
   if(sec==='purchases'&&!note){toast('পণ্যের নাম লিখুন');return}
-  var qq=sec==='purchases'?qtyPair('f-purchases'):{ok:true,qty:null};
+  var qq=sec==='purchases'?qtyPair('f-purchases'):{ok:true,qty:null},supName='';
+  if(sec==='purchases'&&val('f-purchases-pay')==='credit'){supName=val('f-purchases-sup').trim();if(!supName){toast('পাইকারের নাম লিখুন');return}}
   if(!qq.ok){toast('পরিমাণ ঠিক করে লিখুন');return}
   if(!(amt>0)){toast('টাকার অঙ্ক লিখুন');return}
   var d=touchDay(k),item={id:uid(),note:note||'খরচ',amt:amt};
   if(qq.qty){item.qty=qq.qty;item.unit=qq.unit}
+  if(supName)item.sup=supName;
   d[sec].push(item);saveDay(k);clr(['f-'+sec+'-note','f-'+sec+'-qty','f-'+sec+'-amt']);render();
 }
 function del(sec,id){
@@ -1222,6 +1310,17 @@ document.addEventListener('click',function(e){
     var rt=remainTotal('loans','lender',key),rg=allocate('loans','lender',key,Math.min(ra,rt));
     ui.repay=null;render();toast(rg>=rt?'পুরো ধার শোধ হয়েছে':fmt(rg)+' ফেরত লেখা হলো');
   }
+  else if(act==='suppay'){ui.suppay=key;render();var es=document.getElementById('f-suppay');if(es){es.focus();es.select()}}
+  else if(act==='suppayno'){ui.suppay=null;render()}
+  else if(act==='suppayok'){
+    var sm=supStats()[key];if(!sm)return;
+    var sa=num(val('f-suppay')),sdz=num(val('f-supdisc'));if(isNaN(sa))sa=0;if(isNaN(sdz))sdz=0;
+    if(sa<0||sdz<0||!(sa+sdz>0)){toast('টাকার অঙ্ক লিখুন');return}
+    if(sa+sdz>sm.bal){toast('পাওনার ('+fmt(sm.bal)+') চেয়ে বেশি লেখা যাবে না');return}
+    var sd=touchDay(ui.date),sx={id:uid(),sup:sm.name,amt:sa};if(sdz>0)sx.disc=sdz;sd.supPays.push(sx);saveDay(ui.date);
+    ui.suppay=null;render();toast(sa+sdz>=sm.bal?'পুরো দেনা শোধ হয়েছে':fmt(sa)+' দেওয়া লেখা হলো');
+  }
+  else if(act==='dlsup'){var sg=supStats()[key];if(sg)downloadImage('polok-paikar-'+fname(sg.name)+'-'+todayKey()+'.png',sg.name+' এর দেনার রসিদ',longDate(todayKey()),supRows(sg))}
   else if(act==='stmt'){ui.stmt=ui.stmt===key?null:key;render()}
   else if(act==='copystmt'){
     var items=Object.keys(S.credits).map(function(id){return Object.assign({id:id},S.credits[id])}).filter(function(c){return pkey(c.customer)===key&&remainOf(c)>0}).sort(function(x,y){return x.date<y.date?-1:1});
@@ -1272,7 +1371,8 @@ document.addEventListener('change',function(e){
     var d2=touchDay(ui.date);d2.gapNote=t.value.trim()||null;saveDay(ui.date);render();
   }else if(t.id==='gapkind'){
     var d3=touchDay(ui.date);d3.gapKind=t.value||null;saveDay(ui.date);render();
-  }else if(t.id==='f-pcalc-unit'||t.id==='f-pcalc-qty')pcalcUpdate();
+  }else if(t.id==='f-purchases-pay')render();
+  else if(t.id==='f-pcalc-unit'||t.id==='f-pcalc-qty')pcalcUpdate();
 });
 document.addEventListener('input',function(e){
   var t=e.target;
