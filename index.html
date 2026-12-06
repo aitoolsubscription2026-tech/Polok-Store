@@ -313,6 +313,10 @@ function footerHtml(){
 /* ---------- multi-phone sync (Firebase Realtime Database over REST) ---------- */
 var SYNC={on:false,url:'',code:'',status:'off'},R={},dirty={},dirtyVer={},baseDocs={},pushQ=Promise.resolve(),es=null,syncReady=false;
 (function(){try{var c=JSON.parse(localStorage.getItem('polok-sync')||'null');if(c&&c.url&&c.code){SYNC.on=true;SYNC.url=c.url;SYNC.code=c.code;SYNC.status='connecting'}}catch(e){}})();
+/* edits made offline are kept on the phone until they reach the database, even if the app is closed */
+function dirtySave(){try{if(Object.keys(dirty).length)localStorage.setItem('polok-dirty',JSON.stringify({d:dirty,b:baseDocs}));else localStorage.removeItem('polok-dirty')}catch(e){}}
+function dirtyLoad(){try{var o=JSON.parse(localStorage.getItem('polok-dirty')||'null');if(o&&o.d){dirty=o.d;baseDocs=o.b||{};Object.keys(dirty).forEach(function(p){dirtyVer[p]=1})}}catch(e){}}
+if(SYNC.on)dirtyLoad();
 function saveSyncCfg(){try{if(SYNC.on)localStorage.setItem('polok-sync',JSON.stringify({url:SYNC.url,code:SYNC.code}));else localStorage.removeItem('polok-sync')}catch(e){}}
 function normUrl(u){u=String(u||'').trim().replace(/\/+$/,'');return /^(https:\/\/[A-Za-z0-9.\-]+|http:\/\/localhost:\d+)$/.test(u)?u:null}
 function shopUrl(p,url,code){return (url||SYNC.url)+'/shops/'+(code||SYNC.code)+(p?'/'+p:'')+'.json'}
@@ -354,7 +358,7 @@ function syncLabel(){return SYNC.status==='online'?'চালু':SYNC.status===
 function syncMark(path,data){
   if(!SYNC.on)return;
   if(!(path in dirty)){var a=path.split('/');baseDocs[path]=(R[a[0]]&&R[a[0]][a[1]])?normDoc(clone(R[a[0]][a[1]])):undefined}
-  dirty[path]=data?clone(data):null;dirtyVer[path]=(dirtyVer[path]||0)+1;
+  dirty[path]=data?clone(data):null;dirtyVer[path]=(dirtyVer[path]||0)+1;dirtySave();
   enqueue(path);
 }
 function enqueue(path){pushQ=pushQ.then(function(){return pushDoc(path)}).catch(function(){})}
@@ -371,7 +375,7 @@ async function pushDoc(path){
       var rp=await fetch(url,{method:'PUT',body:JSON.stringify(merged)});if(!rp.ok)throw 0;
       if(dirtyVer[path]===ver){var a=path.split('/');if(S[a[0]])S[a[0]][a[1]]=merged}
     }
-    if(dirtyVer[path]===ver){delete dirty[path];delete dirtyVer[path];delete baseDocs[path];lsSave();if(SYNC.status!=='online'){SYNC.status='online'}render()}
+    if(dirtyVer[path]===ver){delete dirty[path];delete dirtyVer[path];delete baseDocs[path];dirtySave();lsSave();if(SYNC.status!=='online'){SYNC.status='online'}render()}
     else enqueue(path);
   }catch(e){if(SYNC.status==='online'){SYNC.status='offline';render()}}
 }
@@ -433,7 +437,7 @@ async function syncEnable(){
   try{var r=await fetch(shopUrl('',url,code));if(!r.ok)throw 0;await r.json()}
   catch(e){toast('ডাটাবেসের সাথে যোগ হয়নি। লিংক ও রুলস দেখুন।');return}
   SYNC.on=true;SYNC.url=url;SYNC.code=code;SYNC.status='connecting';syncReady=false;R={};dirty={};dirtyVer={};baseDocs={};saveSyncCfg();
-  ['days','credits','loans'].forEach(function(st){Object.keys(S[st]).forEach(function(id){dirty[st+'/'+id]=clone(S[st][id]);dirtyVer[st+'/'+id]=1})});
+  ['days','credits','loans'].forEach(function(st){Object.keys(S[st]).forEach(function(id){dirty[st+'/'+id]=clone(S[st][id]);dirtyVer[st+'/'+id]=1})});dirtySave();
   syncConnect();flushAll();
   if(lock.doc&&lock.doc.hash)putLock(lock.doc).catch(function(){});
   ui.syncPanel=true;render();toast('সিঙ্ক চালু হয়েছে। কোডটা অন্য ফোনে দিন।');
@@ -450,13 +454,13 @@ async function syncJoin(){
   doJoin(cfg.url,cfg.code);
 }
 function doJoin(url,code){
-  SYNC.on=true;SYNC.url=url;SYNC.code=code;SYNC.status='connecting';syncReady=false;R={};dirty={};dirtyVer={};baseDocs={};
+  SYNC.on=true;SYNC.url=url;SYNC.code=code;SYNC.status='connecting';syncReady=false;R={};dirty={};dirtyVer={};baseDocs={};dirtySave();
   S.days={};S.credits={};S.loans={};lock.doc=null;try{localStorage.removeItem('polok-lock')}catch(e){}
   lsSave();saveSyncCfg();setTok(null);ui.joinPending=null;ui.syncPanel=false;
   syncConnect();recomputeLock();toast('সিঙ্ক চালু হয়েছে');
 }
 function syncOff(){
-  SYNC.on=false;SYNC.status='off';syncReady=false;syncDisconnect();R={};dirty={};dirtyVer={};baseDocs={};saveSyncCfg();ui.syncPanel=false;render();toast('সিঙ্ক বন্ধ হয়েছে। এই ফোনের হিসাব এই ফোনেই আছে।');
+  SYNC.on=false;SYNC.status='off';syncReady=false;syncDisconnect();R={};dirty={};dirtyVer={};baseDocs={};dirtySave();saveSyncCfg();ui.syncPanel=false;render();toast('সিঙ্ক বন্ধ হয়েছে। এই ফোনের হিসাব এই ফোনেই আছে।');
 }
 function syncPanelHtml(){
   if(SYNC.on){
