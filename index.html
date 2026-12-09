@@ -278,7 +278,8 @@ function lockHtml(){
   if(st==='loading')h+='<section class="card"><p class="hint" style="text-align:center">'+(lock.slow?'সংযোগ ধীর। ইন্টারনেট দেখুন।':'খুলছে…')+'</p></section>';
   else if(st==='error')h+='<section class="card"><p class="warn" style="margin:0">ডাটা আনা যায়নি। ইন্টারনেট দেখে পেজটি আবার খুলুন।</p></section>';
   else if(st==='set')h+='<section class="card"><h2><span>পাসওয়ার্ড ঠিক করুন</span></h2><p class="note">প্রথমবার দোকানের মালিক নিজে পাসওয়ার্ড ঠিক করুন। এরপর যে ফোনেই অ্যাপ খুলুক, এই পাসওয়ার্ড লাগবে। পরে বদলাতে হলে পুরনো পাসওয়ার্ড জানতে হবে।</p>'+warn+
-    '<input class="f" type="password" id="lk-pw" placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)" autocomplete="off"><input class="f" type="password" id="lk-pw2" placeholder="আবার লিখুন" autocomplete="off"><button class="btn" data-act="lkset">পাসওয়ার্ড ঠিক করুন</button></section>';
+    '<input class="f" type="password" id="lk-pw" placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)" autocomplete="off"><input class="f" type="password" id="lk-pw2" placeholder="আবার লিখুন" autocomplete="off"><button class="btn" data-act="lkset">পাসওয়ার্ড ঠিক করুন</button></section>'+
+    ((STANDALONE&&!SYNC.on)?'<section class="card"><h2><span>আগে এই অ্যাপে হিসাব রাখতেন?</span></h2><p class="warn" style="margin:0">এই ফোনে কোনো হিসাব পাওয়া যাচ্ছে না। আগে ব্যবহার করে থাকলে নতুন পাসওয়ার্ড ঠিক করবেন না। নিচে সিঙ্ক কোড (PS1…) বসিয়ে হিসাব ফেরত আনুন, তখন আগের পাসওয়ার্ডই চলবে।</p><input class="f" id="f-sy-code" placeholder="সিঙ্ক কোড (PS1.…)" autocomplete="off"><button class="btn alt" data-act="syncjoin">কোড দিয়ে হিসাব ফেরত আনুন</button></section>':'');
   else h+='<section class="card"><h2><span>পাসওয়ার্ড দিন</span></h2>'+warn+'<input class="f" type="password" id="lk-pw" placeholder="পাসওয়ার্ড" autocomplete="off"><button class="btn" data-act="lkopen">খুলুন</button></section>';
   return h+'<p class="credit">অ্যাপ ডেভেলপার: সুব্রত মজুমদার</p></div>';
 }
@@ -925,7 +926,7 @@ function viewReceivables(){
   var h='<div class="sechd">কাস্টমারের কাছে পাওনা</div><section class="card"><h2><span>মোট বাকি পাওনা</span></h2><div class="bigtotal num cr">'+fmt(total)+'</div><p class="hint">'+toBn(gs.length)+' জনের কাছে পাওনা। কাস্টমার টাকা দিলে “টাকা পেয়েছি” চাপুন। পুরনো বাকি আগে কাটা হবে, পুরো শোধ হলে নাম কাটা যাবে।</p>'+
   '<p class="note">আদায় ও ফেরত লেখা হবে '+esc(longDate(ui.date))+' তারিখের হিসাবে। তারিখ বদলাতে “আজ” ট্যাব থেকে দিন বদলান।</p></section>';
   if(!open.length)h+='<section class="card"><p class="hint">কারও কাছে বাকি নেই।</p></section>';
-  gs.forEach(function(g){
+  gs.filter(function(g){return nameMatch(g.name)}).forEach(function(g){
     var rem=g.items.reduce(function(s,c){return s+remainOf(c)},0),ek=encodeURIComponent(g.key);
     h+='<section class="card cust"><div class="cust-h"><span>'+esc(g.name)+'</span><span class="num cr">'+fmt(rem)+'</span></div>';
     g.items.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0}).forEach(function(c){
@@ -945,7 +946,7 @@ function viewReceivables(){
   });
   if(paid.length){
     h+='<section class="card"><h2><span>পরিশোধ হয়েছে</span></h2>';
-    groupBy(paid,'customer').forEach(function(g){
+    groupBy(paid,'customer').filter(function(g){return nameMatch(g.name)}).forEach(function(g){
       h+='<div class="cust"><div class="cust-h paid"><span>'+esc(g.name)+'</span><span class="num">'+fmt(g.items.reduce(function(s,c){return s+c.amt},0))+'</span></div><p class="hint">'+g.items.map(function(c){var last=(c.payments||[]).slice(-1)[0];return esc(cname(c))+(last?' · '+esc(shortDate(last.date))+'-এ শোধ':'')}).join('; ')+'</p></div>';
     });
     h+='</section>';
@@ -959,7 +960,7 @@ function viewPayables(){
   var gs=groupBy(open,'lender');
   var h='<div class="sechd" style="margin-top:18px">আমার ধার দেনা</div><section class="card"><h2><span>মোট ধার দেনা</span></h2><div class="bigtotal num out">'+fmt(total)+'</div><p class="hint">'+toBn(gs.length)+' জনকে ফেরত দিতে হবে। ধার নেওয়ার সময় “আজ” ট্যাবের “ধার নেওয়া” অংশে লিখুন। ফেরত দিলে এখানে লিখুন, টাকাটা সেই দিনের ক্যাশ থেকে বাদ যাবে।</p></section>';
   if(!open.length)h+='<section class="card"><p class="hint">কারও কাছে ধার নেই।</p></section>';
-  gs.forEach(function(g){
+  gs.filter(function(g){return nameMatch(g.name)}).forEach(function(g){
     var rem=g.items.reduce(function(s,c){return s+remainOf(c)},0),ek=encodeURIComponent(g.key);
     h+='<section class="card cust"><div class="cust-h"><span>'+esc(g.name)+'</span><span class="num out">'+fmt(rem)+'</span></div>';
     g.items.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0}).forEach(function(c){
@@ -976,7 +977,7 @@ function viewPayables(){
   });
   if(paid.length){
     h+='<section class="card"><h2><span>শোধ হয়েছে</span></h2>';
-    groupBy(paid,'lender').forEach(function(g){
+    groupBy(paid,'lender').filter(function(g){return nameMatch(g.name)}).forEach(function(g){
       h+='<div class="cust"><div class="cust-h paid"><span>'+esc(g.name)+'</span><span class="num">'+fmt(g.items.reduce(function(s,c){return s+c.amt},0))+'</span></div></div>';
     });
     h+='</section>';
@@ -1017,6 +1018,20 @@ function supPaidTodaySec(k){
   (due>0?'<p class="hint">এখন পাইকারদের কাছে মোট দেনা '+fmt(due)+'।</p>':'')+
   '<button class="linkbtn" data-act="tab" data-tab="ledger">পাওনা-দেনা খুলে টাকা দেওয়া লিখুন</button></section>';
 }
+function lq(){return pkey((document.getElementById('f-csearch')||{}).value||'')}
+function nameMatch(n){var q=lq();return !q||pkey(n).indexOf(q)>=0}
+function searchCard(){
+  var q=lq(),info='';
+  if(q){
+    var seen={},n=0;
+    function cnt(kind,name){var k=kind+':'+pkey(name);if(!seen[k]&&nameMatch(name)){seen[k]=1;n++}}
+    Object.keys(S.credits).forEach(function(id){if(remainOf(S.credits[id])>0)cnt('c',S.credits[id].customer)});
+    Object.keys(S.loans).forEach(function(id){if(remainOf(S.loans[id])>0)cnt('l',S.loans[id].lender)});
+    var st=supStats();Object.keys(st).forEach(function(x){if(st[x].bal>0)cnt('s',st[x].name)});
+    info='<p class="hint" style="margin:8px 0 0">'+(n?toBn(n)+' জনকে পাওয়া গেছে। নিচে শুধু তাদের হিসাব দেখাচ্ছে।':'এই নামে কাউকে পাওয়া যায়নি। বানান বদলে চেষ্টা করুন।')+'</p>';
+  }
+  return '<section class="card"><input class="f" id="f-csearch" placeholder="নাম লিখে খুঁজুন (কাস্টমার, পাইকার, ধার)" autocomplete="off">'+info+'</section>';
+}
 function oldCard(){
   if(!ui.oldOpen)return '<section class="card"><h2><span>পুরনো বাকি তুলুন</span></h2><p class="hint">ডিসেম্বরের আগের খাতার বাকি, দেনা বা ধার এখানে তুলুন। এগুলো কোনো দিনের বিক্রি, ক্যাশ বা খরচে ধরা হবে না, শুধু তালিকায় জমা থাকবে।</p><button class="btn alt full" data-act="oldtoggle">পুরনো হিসাব তুলতে চাই</button></section>';
   var kd=val('f-old-kind')||'cust';
@@ -1044,7 +1059,7 @@ function viewSuppliers(){
   var h='<div class="sechd" style="margin-top:18px">পাইকারের কাছে দেনা (বাকিতে কেনা)</div><section class="card"><h2><span>মোট দেনা</span></h2><div class="bigtotal num out">'+fmt(total)+'</div><p class="hint">'+toBn(open.length)+' জন পাইকারকে টাকা দিতে হবে। বাকিতে মাল আনলে “আজ” ট্যাবের মাল ক্রয়ে “বাকিতে কিনলাম” বেছে পাইকারের নাম দিন। টাকা দিলে এখানে লিখুন, ওই দিনের ক্যাশ থেকে বাদ যাবে।</p>'+
   '<p class="note">টাকা দেওয়া লেখা হবে '+esc(longDate(ui.date))+' তারিখের হিসাবে। তারিখ বদলাতে “আজ” ট্যাব থেকে দিন বদলান।</p></section>';
   if(!open.length)h+='<section class="card"><p class="hint">কোনো পাইকারকে টাকা দেওয়া বাকি নেই।</p></section>';
-  open.forEach(function(g){
+  open.filter(function(g){return nameMatch(g.name)}).forEach(function(g){
     var ek=encodeURIComponent(g.key);
     h+='<section class="card cust"><div class="cust-h"><span>'+esc(g.name)+'</span><span class="num out">'+fmt(g.bal)+'</span></div>';
     g.bills.forEach(function(b){
@@ -1062,7 +1077,7 @@ function viewSuppliers(){
   });
   if(done.length){
     h+='<section class="card"><h2><span>পুরো শোধ হয়েছে</span></h2>';
-    done.forEach(function(g){h+='<div class="cust"><div class="cust-h paid"><span>'+esc(g.name)+'</span><span class="num">'+fmt(g.bought)+'</span></div></div>'});
+    done.filter(function(g){return nameMatch(g.name)}).forEach(function(g){h+='<div class="cust"><div class="cust-h paid"><span>'+esc(g.name)+'</span><span class="num">'+fmt(g.bought)+'</span></div></div>'});
     h+='</section>';
   }
   return h;
@@ -1241,7 +1256,7 @@ function render(){
   var root=document.getElementById('root');
   var keep={};Array.prototype.forEach.call(root.querySelectorAll('input[id^="f-"],select[id^="f-"],input[id^="lk-"]'),function(i){keep[i.id]=i.value});
   var a=document.activeElement,fid=a&&a.id,ss=a&&a.selectionStart;
-  var body=lock.state!=='open'?'':(ui.tab==='today'?viewToday():ui.tab==='ledger'?oldCard()+viewReceivables()+viewPayables()+viewSuppliers():ui.tab==='savings'?viewSavings():ui.tab==='products'?viewProducts():viewHistory());
+  var body=lock.state!=='open'?'':(ui.tab==='today'?viewToday():ui.tab==='ledger'?searchCard()+oldCard()+viewReceivables()+viewPayables()+viewSuppliers():ui.tab==='savings'?viewSavings():ui.tab==='products'?viewProducts():viewHistory());
   var banner=(!ui.loaded&&syncMode==='cloud')?'<p class="note">সংরক্ষিত হিসাব আনা হচ্ছে…</p>':'';
   root.innerHTML=lock.state!=='open'?lockHtml():brandHtml()+banner+body+footerHtml()+tabs()+datalists();
   Object.keys(keep).forEach(function(id){var el=document.getElementById(id);if(el&&id!=='f-collect'&&id!=='f-repay')el.value=keep[id]});
@@ -1414,7 +1429,7 @@ document.addEventListener('change',function(e){
 });
 document.addEventListener('input',function(e){
   var t=e.target;
-  if(t.id==='f-psearch')render();
+  if(t.id==='f-psearch'||t.id==='f-csearch')render();
   else if(t.id==='f-pcalc-qty'||t.id==='f-pcalc-unit')pcalcUpdate();
 });
 document.addEventListener('keydown',function(e){
