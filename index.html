@@ -157,6 +157,10 @@ input.big{height:54px;font-size:1.5rem;font-weight:700}
   padding-top:calc(12px + env(safe-area-inset-top, 0px));padding-bottom:calc(16px + env(safe-area-inset-bottom, 0px));
   padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
 .ov[hidden]{display:none}
+.lbar{height:10px;border-radius:6px;background:var(--soft);overflow:hidden}
+.lbar i{display:block;height:100%;background:var(--in);border-radius:6px}
+.lbar i.cr{background:var(--credit)}
+.lbar i.out{background:var(--out)}
 .ov .bar{display:flex;justify-content:space-between;gap:10px;align-items:center;max-width:520px;width:100%;margin:0 auto}
 .ov .bar span{font-size:.9rem;color:var(--muted)}
 .ov img{display:block;width:100%;max-width:520px;height:auto;margin:0 auto;border:1px solid var(--line);border-radius:4px;background:#fff}
@@ -329,7 +333,7 @@ function decSync(t){
   return null;
 }
 function newCode(){var a=new Uint8Array(20);crypto.getRandomValues(a);var abc='abcdefghjkmnpqrstuvwxyz23456789',t='';for(var i=0;i<a.length;i++)t+=abc[a[i]%abc.length];return t}
-function normDoc(d){if(!d||typeof d!=='object')return d;['purchases','expenses','transfers','home','payments','supPays'].forEach(function(k){var v=d[k];if(v&&typeof v==='object'&&!Array.isArray(v))d[k]=Object.keys(v).sort(function(a,b){return +a-+b}).map(function(x){return v[x]})});return d}
+function normDoc(d){if(!d||typeof d!=='object')return d;['purchases','expenses','transfers','home','payments','supPays','takeHome'].forEach(function(k){var v=d[k];if(v&&typeof v==='object'&&!Array.isArray(v))d[k]=Object.keys(v).sort(function(a,b){return +a-+b}).map(function(x){return v[x]})});return d}
 function mkey(it){return (it&&typeof it==='object'&&it.id!=null)?'i:'+it.id:'j:'+JSON.stringify(it)}
 function mergeArr(b,l,r){
   var bm={},lm={},rm={};
@@ -516,12 +520,12 @@ function persist(path,data){
 var tt;
 function toast(m){var t=document.getElementById('toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(function(){t.hidden=true},2600)}
 
-function emptyDay(){return {opening:null,closing:null,purchases:[],expenses:[],transfers:[],supPays:[],gapNote:null,gapKind:null}}
+function emptyDay(){return {opening:null,closing:null,purchases:[],expenses:[],transfers:[],supPays:[],takeHome:[],gapNote:null,gapKind:null}}
 /* older days kept home expenses apart: they are read as ordinary expenses */
-function getDay(k){var d=S.days[k];if(!d)return emptyDay();return Object.assign(emptyDay(),d,{purchases:d.purchases||[],expenses:(d.expenses||[]).concat(d.home||[]),transfers:d.transfers||[],supPays:d.supPays||[]})}
+function getDay(k){var d=S.days[k];if(!d)return emptyDay();return Object.assign(emptyDay(),d,{purchases:d.purchases||[],expenses:(d.expenses||[]).concat(d.home||[]),transfers:d.transfers||[],supPays:d.supPays||[],takeHome:d.takeHome||[]})}
 function touchDay(k){
   var d=S.days[k];if(!d){d=S.days[k]=emptyDay()}
-  d.purchases=d.purchases||[];d.expenses=d.expenses||[];d.transfers=d.transfers||[];d.supPays=d.supPays||[];
+  d.purchases=d.purchases||[];d.expenses=d.expenses||[];d.transfers=d.transfers||[];d.supPays=d.supPays||[];d.takeHome=d.takeHome||[];
   if(d.home){d.expenses=d.expenses.concat(d.home);delete d.home}
   return d;
 }
@@ -534,7 +538,7 @@ function sum(a){return (a||[]).reduce(function(s,x){return s+x.amt},0)}
 function cname(c){return c.product||c.reason||'বাকি'}
 
 function calc(k){
-  var d=getDay(k),P=sum(d.purchases.filter(function(x){return !x.sup})),Pc=sum(d.purchases.filter(function(x){return !!x.sup})),Sp=sum(d.supPays),Sd=(d.supPays||[]).reduce(function(a,x){return a+(x.disc||0)},0),E=sum(d.expenses),G=0,C=0,B=0,R=0;
+  var d=getDay(k),P=sum(d.purchases.filter(function(x){return !x.sup})),Pc=sum(d.purchases.filter(function(x){return !!x.sup})),Sp=sum(d.supPays),Sd=(d.supPays||[]).reduce(function(a,x){return a+(x.disc||0)},0),E=sum(d.expenses),H=sum(d.takeHome),G=0,C=0,B=0,R=0;
   function ts(kind){return sum(d.transfers.filter(function(t){return tkind(t)===kind}))}
   var Osave=ts('save'),Ohome=ts('home'),Oother=ts('other_out'),Iwd=ts('withdraw'),Iown=ts('own'),Ihb=ts('home_back');
   var O=Osave+Ohome+Oother,I=Iwd+Iown+Ihb;
@@ -542,7 +546,7 @@ function calc(k){
   Object.keys(S.loans).forEach(function(id){var c=S.loans[id];if(c.date===k)B+=c.amt;(c.payments||[]).forEach(function(p){if(p.date===k)R+=p.amt})});
   var done=d.opening!=null&&d.closing!=null;
   var cashIn=done?d.closing-d.opening+P+E+R+Sp+O-B-I:null;
-  return {d:d,P:P,Pc:Pc,Pt:P+Pc,Sp:Sp,Sd:Sd,E:E,G:G,C:C,B:B,R:R,O:O,I:I,Osave:Osave,Ohome:Ohome,Oother:Oother,Iwd:Iwd,Iown:Iown,Ihb:Ihb,done:done,cashIn:cashIn,fresh:done?cashIn-C:null,total:done?cashIn-C+G:null};
+  return {d:d,H:H,P:P,Pc:Pc,Pt:P+Pc,Sp:Sp,Sd:Sd,E:E,G:G,C:C,B:B,R:R,O:O,I:I,Osave:Osave,Ohome:Ohome,Oother:Oother,Iwd:Iwd,Iown:Iown,Ihb:Ihb,done:done,cashIn:cashIn,fresh:done?cashIn-C:null,total:done?cashIn-C+G:null};
 }
 function prevClosing(k){
   var best=null;Object.keys(S.days).forEach(function(x){if(x<k&&S.days[x].closing!=null&&(best===null||x>best))best=x});
@@ -578,6 +582,7 @@ function dayRows(k,detail){
   if(c.Sp)row('পাইকারকে টাকা দিলাম','− '+fmt(c.Sp),'out');
   if(c.Sd)R.push({t:'sub',l:'পাইকারের ছাড় (ক্যাশ যায়নি)',v:fmt(c.Sd)});
   row('খরচ','− '+fmt(c.E),'out');
+  if(c.H)R.push({t:'sub',l:'ঘরে নেওয়া মাল (ক্যাশ কমেনি)',v:fmt(c.H)});
   if(c.R)row('ধার ফেরত','− '+fmt(c.R),'out');
   if(c.Osave)row('লক্ষ্মী ভাণ্ডারে জমা','− '+fmt(c.Osave),'out');
   if(c.Ohome)row('অস্থায়ী জমা (বাসায়)','− '+fmt(c.Ohome),'out');
@@ -599,6 +604,7 @@ function dayRows(k,detail){
     if(d.purchases.length){head('মাল ক্রয়');d.purchases.forEach(function(p){item(p.note,(p.sup?'বাকি · '+p.sup+(hasQty(p)?' · ':''):'')+(hasQty(p)?qtyText(p.qty,p.unit)+' · '+perText(p.qty,p.unit,p.amt):''),fmt(p.amt),p.sup?'cr':'out')})}
     if(d.supPays.length){head('পাইকারকে টাকা দিলাম');d.supPays.forEach(function(x){item(x.sup,x.disc?'ছাড় '+fmt(x.disc):'',fmt(x.amt),'out')})}
     if(d.expenses.length){head('খরচ');d.expenses.forEach(function(p){item(p.note,'',fmt(p.amt),'out')})}
+    if(d.takeHome.length){head('ঘরে নেওয়া মাল');d.takeHome.forEach(function(p){item(p.note,hasQty(p)?qtyText(p.qty,p.unit):'',fmt(p.amt),'cr')})}
     var loans=Object.keys(S.loans).map(function(id){return S.loans[id]}).filter(function(x){return x.date===k});
     if(loans.length){head('ধার নেওয়া');loans.forEach(function(x){item(x.lender,x.note,fmt(x.amt),'inn')})}
     var cr=Object.keys(S.credits).map(function(id){return S.credits[id]}).filter(function(x){return x.date===k});
@@ -617,10 +623,10 @@ function monthAgg(m){
   Object.keys(S.credits).forEach(function(id){var c=S.credits[id];keys[c.date]=1;(c.payments||[]).forEach(function(p){keys[p.date]=1})});
   Object.keys(S.loans).forEach(function(id){var c=S.loans[id];keys[c.date]=1;(c.payments||[]).forEach(function(p){keys[p.date]=1})});
   var list=Object.keys(keys).filter(function(k){return inPeriod(m,k)}).sort();
-  var T={cash:0,tot:0,cred:0,P:0,Pc:0,Pt:0,Pund:0,Sp:0,E:0,C:0,n:0,save:0,wd:0};
+  var T={H:0,cash:0,tot:0,cred:0,P:0,Pc:0,Pt:0,Pund:0,Sp:0,E:0,C:0,n:0,save:0,wd:0};
   var F={start:null,end:null,cashIn:0,C:0,B:0,P:0,Sp:0,E:0,R:0,Osave:0,Ohome:0,Oother:0,Iwd:0,Iown:0,Ihb:0,gap:0,n:0},prevDone=null;
   list.forEach(function(k){
-    var c=calc(k);T.P+=c.P;T.Pc+=c.Pc;T.Pt+=c.Pt;T.Sp+=c.Sp;if(!c.done)T.Pund+=c.Pt;T.E+=c.E;T.C+=c.C;T.cred+=c.G;if(c.done){T.cash+=c.fresh;T.tot+=c.total;T.n++}
+    var c=calc(k);T.H+=c.H;T.P+=c.P;T.Pc+=c.Pc;T.Pt+=c.Pt;T.Sp+=c.Sp;if(!c.done)T.Pund+=c.Pt;T.E+=c.E;T.C+=c.C;T.cred+=c.G;if(c.done){T.cash+=c.fresh;T.tot+=c.total;T.n++}
     if(c.done){
       if(F.start===null)F.start=c.d.opening;
       F.end=c.d.closing;F.cashIn+=c.cashIn;F.C+=c.C;F.B+=c.B;F.P+=c.P;F.Sp+=c.Sp;F.E+=c.E;F.R+=c.R;F.Osave+=c.Osave;F.Ohome+=c.Ohome;F.Oother+=c.Oother;F.Iwd+=c.Iwd;F.Iown+=c.Iown;F.Ihb+=c.Ihb;F.n++;
@@ -658,7 +664,7 @@ function monthRows(m,detail){
   else R.push({t:'warn',l:'হিসাব মেলেনি: ফারাক '+fmt(F.end-calcEnd)+'।'});
   if(detail){
     R.push({t:'head',l:isWeek(m)?'সপ্তাহের সারাংশ':'মাসের সারাংশ'});
-    row('নতুন নগদ বিক্রি',fmt(T.cash),'inn');row('বাকিতে বিক্রি',fmt(T.cred),'cr');row('মোট বিক্রি',fmt(T.tot),'inn');row('মাল ক্রয় (মোট)',fmt(T.Pt),'out');if(T.Pc)row('এর মধ্যে বাকিতে',fmt(T.Pc),'cr');if(T.Sp)row('পাইকারকে টাকা দিয়েছি',fmt(T.Sp),'out');row('খরচ',fmt(T.E),'out');row('বাকি আদায়',fmt(T.C),'inn');
+    row('নতুন নগদ বিক্রি',fmt(T.cash),'inn');row('বাকিতে বিক্রি',fmt(T.cred),'cr');row('মোট বিক্রি',fmt(T.tot),'inn');row('মাল ক্রয় (মোট)',fmt(T.Pt),'out');if(T.Pc)row('এর মধ্যে বাকিতে',fmt(T.Pc),'cr');if(T.Sp)row('পাইকারকে টাকা দিয়েছি',fmt(T.Sp),'out');row('খরচ',fmt(T.E),'out');if(T.H)row('ঘরে নেওয়া মাল (কেনা দামে)',fmt(T.H),'cr');row('বাকি আদায়',fmt(T.C),'inn');
     row(isWeek(m)?'এই সপ্তাহে লক্ষ্মী ভাণ্ডারে জমা':'এই মাসে লক্ষ্মী ভাণ্ডারে জমা',fmt(T.save),'inn');
     if(T.wd)row('লক্ষ্মী ভাণ্ডার থেকে তুলেছি',fmt(T.wd),'out');
     var BB=bucketBal();
@@ -874,7 +880,7 @@ function loanSec(k){
   var items=list.length?'<ul class="items">'+list.map(function(c){
     return '<li><span class="t">'+esc(c.lender)+'<small>'+esc(c.note||'ধার')+'</small></span><span class="a num inn">+ '+fmt(c.amt)+'</span>'+delBtn('loan',c.id)+'</li>';
   }).join('')+'</ul>':'<p class="hint">ক্যাশে টাকা না থাকলে কারও কাছ থেকে ধার নিয়ে মাল কিনলে এখানে লিখুন। টাকাটা আজকের ক্যাশে যোগ হবে, বিক্রি ধরা হবে না।</p>';
-  return '<section class="card"><h2><span>ধার নেওয়া</span><span class="sub num inn">'+fmt(total)+'</span></h2>'+items+
+  return '<section class="card"><h2><span>ধার নেওয়া</span><span class="sub num inn">'+fmt(total)+'</span></h2>'+loanWarn(k)+items+
   '<div class="form"><input class="f full" id="f-loan-name" data-sec="loan" list="dl-lenders" placeholder="কার কাছ থেকে নিলেন" autocomplete="off">'+
   '<input class="f" id="f-loan-note" data-sec="loan" placeholder="কী কাজে (যেমন: তেল কিনতে)" autocomplete="off">'+
   '<input class="f num" id="f-loan-amt" data-sec="loan" inputmode="numeric" placeholder="টাকা" autocomplete="off">'+
@@ -895,7 +901,7 @@ function creditSec(k){
     var sub=hasQty(c)?' · '+esc(qtyText(c.qty,c.unit)):'';
     return '<li><span class="t">'+esc(c.customer)+'<small>'+esc(cname(c))+sub+'</small></span><span class="a num cr">'+fmt(c.amt)+'</span>'+delBtn('credit',c.id)+'</li>';
   }).join('')+'</ul>':'<p class="hint">কাউকে বাকি দিলে নাম, পণ্য, পরিমাণ ও টাকা লিখুন। একই কাস্টমারকে একাধিক পণ্য দিলে আলাদা আলাদা যোগ করুন।</p>';
-  return '<section class="card"><h2><span>বাকি দেওয়া</span><span class="sub num cr">'+fmt(total)+'</span></h2>'+items+
+  return '<section class="card"><h2><span>বাকি দেওয়া</span><span class="sub num cr">'+fmt(total)+'</span></h2>'+credWarn()+items+
   '<div class="form qf"><input class="f full" id="f-credit-name" data-sec="credit" list="dl-customers" placeholder="কাস্টমারের নাম" autocomplete="off">'+
   '<input class="f full" id="f-credit-product" data-sec="credit" list="dl-products" placeholder="কী পণ্য" autocomplete="off">'+
   '<input class="f num" id="f-credit-qty" data-sec="credit" inputmode="decimal" placeholder="পরিমাণ" autocomplete="off">'+unitSel('f-credit-unit','kg')+
@@ -914,20 +920,144 @@ function receiptCard(title,meta,R,act){
   return '<div class="receipt"><h3>পলক স্টোর</h3><p class="meta">'+esc(title)+' · '+esc(meta)+'</p>'+rowsHtml(R)+'</div>'+
   '<button class="btn" data-act="'+act+'">রসিদ ছবি হিসেবে ডাউনলোড করুন</button>';
 }
+/* ---------- settings kept on this phone, purchase fund, daily saving ---------- */
+var FUND_FROM='2026-12-16';
+var CFG={rate:85,fix:0,gT:0,gL:0,sTp:3,sLp:2,sTf:0,sLf:0};
+(function(){try{var o=JSON.parse(localStorage.getItem('polok-cfg')||'null');if(o)Object.keys(CFG).forEach(function(k){if(typeof o[k]==='number'&&o[k]>=0)CFG[k]=o[k]});if(!(CFG.rate>=10&&CFG.rate<=100))CFG.rate=85}catch(e){}})();
+function cfgSave(){try{localStorage.setItem('polok-cfg',JSON.stringify(CFG))}catch(e){}}
+/* finished days with the cash that came in from customers (cash sales + collected dues) */
+function cashDays(){
+  var a=[];
+  Object.keys(S.days).forEach(function(x){if(x===OLD)return;var c=calc(x);if(c.done)a.push({k:x,v:c.cashIn})});
+  a.sort(function(p,q){return p.k<q.k?-1:p.k>q.k?1:0});
+  return a;
+}
+/* daily limit for day k = average cash income of the last 7 finished days before k, times the goods rate */
+function limitFrom(list,k){
+  var ds=list.filter(function(x){return x.k<k}).slice(-7),avg=null;
+  if(ds.length>=3){var t=0;ds.forEach(function(x){t+=x.v});avg=t/ds.length;if(!(avg>0))avg=null}
+  var lim=CFG.fix>0?CFG.fix:(avg!=null?Math.round(avg*CFG.rate/100/10)*10:null);
+  return {lim:lim,avg:avg,n:ds.length,auto:!(CFG.fix>0)};
+}
+function goodsCash(k){var c=calc(k);return c.P+c.Sp}
+/* goods fund: every day the daily limit is added, cash spent on goods is taken out, unused money stays (up to two weeks of limit) */
+function fundInfo(k){
+  var list=cashDays(),L=limitFrom(list,k);
+  if(k<FUND_FROM)return {pre:true,L:L};
+  var bal=0,d=FUND_FROM<addDays(k,-90)?addDays(k,-90):FUND_FROM;
+  while(d<k){
+    var li=limitFrom(list,d);
+    if(li.lim!=null){bal+=li.lim;if(bal>li.lim*14)bal=li.lim*14;bal-=goodsCash(d)}
+    d=addDays(d,1);
+  }
+  var carry=bal,add=0;
+  if(L.lim!=null){add=L.lim;bal+=add;if(bal>L.lim*14)bal=L.lim*14}
+  var spent=goodsCash(k);
+  return {pre:false,L:L,carry:carry,add:add,avail:bal,spent:spent,left:bal-spent};
+}
+function cfgDetails(){
+  return '<details class="why"><summary>সীমা বদলান</summary><div class="form" style="margin-top:8px">'+
+  '<input class="f num full" id="cfg-rate" inputmode="numeric" placeholder="মালের হার (শতকরা)" value="'+toBn(CFG.rate)+'" autocomplete="off">'+
+  '<input class="f num full" id="cfg-fix" inputmode="numeric" placeholder="রোজের সীমা নিজে বসান (খালি রাখলে নিজে বের হবে)" value="'+(CFG.fix>0?toBn(CFG.fix):'')+'" autocomplete="off">'+
+  '<button class="btn alt full" data-act="cfgsave">সংরক্ষণ করুন</button></div>'+
+  '<p class="hint" style="margin-top:8px">রোজের সীমা = গত ৭ দিনের গড় নগদ আয় (নগদ বিক্রি + বাকি আদায়) × মালের হার। প্রতিদিন এই টাকা তহবিলে যোগ হয়, নগদে মাল কিনলে বা পাইকারকে টাকা দিলে কাটে। না কিনলে টাকা পরের দিনে থাকে, তবে দুই সপ্তাহের সীমার বেশি জমে না। বাকিতে আনা মাল পাইকারকে টাকা দেওয়ার দিন কাটে। বাকি টাকা খরচ ও জমার জন্য থাকে। এই সেটিং শুধু এই ফোনে থাকে, অন্য ফোনে আলাদা বসাতে হবে।</p></details>';
+}
+function limitCard(k,c){
+  var f=fundInfo(k),h='<section class="card"><h2><span>মাল কেনার তহবিল</span><span class="sub num">'+(!f.pre&&f.L.lim!=null?fmt(f.avail):'—')+'</span></h2>';
+  if(f.pre){
+    h+='<p class="hint">তহবিলের হিসাব '+esc(shortDate(FUND_FROM))+' থেকে শুরু। তার আগের দিনগুলোর জন্য তহবিল দেখানো হয় না।</p>';
+  }else if(f.L.lim==null){
+    h+='<p class="hint">শুরু ও শেষের ক্যাশ লেখা অন্তত ৩ দিনের হিসাব হলে রোজের সীমা নিজে বের হবে (এখন '+toBn(f.L.n)+' দিনের আছে)। চাইলে নিচে নিজে একটা সীমা বসাতে পারেন।</p>';
+    if(f.spent>0)h+='<p class="hint">আজ নগদে মালে গেছে '+fmt(f.spent)+'।</p>';
+  }else{
+    var over=f.left<0,pct=f.avail>0?Math.min(100,Math.round(f.spent/f.avail*100)):(f.spent>0?100:0),cls=over?'out':(f.spent>=f.avail*0.8?'cr':'inn');
+    h+='<div class="lbar"><i class="'+cls+'" style="width:'+pct+'%"></i></div>';
+    h+='<div class="mgrid"><div><small>আজ নগদে মালে গেছে</small><b class="num '+cls+'">'+fmt(f.spent)+'</b></div><div><small>'+(over?'তহবিলে ঘাটতি':'আরও কিনতে পারেন')+'</small><b class="num '+(over?'out':'inn')+'">'+fmt(Math.abs(f.left))+'</b></div></div>';
+    h+='<p class="hint">তহবিল '+fmt(f.avail)+' = আগের জমা '+fmt(f.carry)+' + আজকের সীমা '+fmt(f.add)+'</p>';
+    if(over)h+='<p class="warn" style="margin:0">তহবিলের চেয়ে '+fmt(-f.left)+' বেশি টাকা মালে গেছে। এই ঘাটতি পরের দিনগুলোর কেনার জায়গা কমিয়ে দেবে। বড় মাল হলে আধা কিনুন, পাইকারের কাছে বাকিতে আনুন, বা অস্থায়ী জমা থেকে টাকা আনুন।</p>';
+    else if(f.spent===0)h+='<p class="note">আজ কিছু না কিনলে পুরো '+fmt(f.add)+' পরের দিনের তহবিলে থেকে যাবে।</p>';
+    if(c.Pc>0)h+='<p class="hint">বাকিতে আনা '+fmt(c.Pc)+' এখনো তহবিল থেকে কাটেনি, পাইকারকে টাকা দেওয়ার দিন কাটবে।</p>';
+    h+='<p class="hint">'+(f.L.auto?'আজকের সীমা: গত '+toBn(f.L.n)+' দিনের গড় নগদ আয় '+fmt(f.L.avg)+' × '+toBn(CFG.rate)+'% = '+fmt(f.L.lim):'আজকের সীমা আপনার নিজে বসানো।')+'</p>';
+  }
+  return h+cfgDetails()+'</section>';
+}
+function loanWarn(k){
+  var f=fundInfo(k);
+  return (!f.pre&&f.L.lim!=null&&f.left<0)?'<p class="warn" style="margin:0">আজ মালের তহবিলে ঘাটতি আছে। ধার নিয়ে আরও মাল না কিনে আগে বিক্রির টাকা তুলুন।</p>':'';
+}
+function dailySaveCard(k,d){
+  var base=limitFrom(cashDays(),k).avg;
+  function tgt(p,f){return f>0?f:(base!=null?Math.round(base*p/100/10)*10:null)}
+  var rows=[['home','অস্থায়ী জমা (বাসায়, মাল তোলার জন্য)',tgt(CFG.sTp,CFG.sTf)],['save','লক্ষ্মী ভাণ্ডার (স্থায়ী)',tgt(CFG.sLp,CFG.sLf)]];
+  var h='<section class="card"><h2><span>আজকের জমা</span></h2>';
+  rows.forEach(function(r){
+    var done=sum(d.transfers.filter(function(t){return tkind(t)===r[0]})),t=r[2];
+    h+='<div class="rrow"><span>'+r[1]+'</span><span class="num inn">'+(t!=null?fmt(t):'—')+'</span></div>';
+    if(t==null)return;
+    if(done>=t)h+='<p class="hint" style="margin:0">লেখা হয়েছে '+fmt(done)+'</p>';
+    else h+='<button class="btn alt sm" data-act="dsave" data-kind="'+r[0]+'" data-v="'+(t-done)+'">'+fmt(t-done)+' জমা লিখুন</button>';
+  });
+  if(rows[0][2]==null&&rows[1][2]==null)h+='<p class="hint">অন্তত ৩ দিনের হিসাব হলে জমার পরিমাণ নিজে বের হবে, অথবা নিচে নিজে টাকা বসান।</p>';
+  h+='<p class="hint">রাতে আগে জমার টাকা আলাদা করে রাখুন ও এখানে লিখুন, তারপর দোকানের ক্যাশে যত থাকল সেটাই “শেষ ক্যাশ” লিখুন। শেষ ক্যাশ আগেই লিখে থাকলে জমার টাকা বাদ দিয়ে আবার লিখুন।</p>';
+  h+='<details class="why"><summary>জমার পরিমাণ বদলান</summary><div class="form" style="margin-top:8px">'+
+  '<input class="f num full" id="cfg-stp" inputmode="decimal" placeholder="অস্থায়ী জমা: গড় আয়ের শতকরা কত" value="'+toBn(CFG.sTp)+'" autocomplete="off">'+
+  '<input class="f num full" id="cfg-slp" inputmode="decimal" placeholder="লক্ষ্মী ভাণ্ডার: গড় আয়ের শতকরা কত" value="'+toBn(CFG.sLp)+'" autocomplete="off">'+
+  '<input class="f num full" id="cfg-stf" inputmode="numeric" placeholder="অস্থায়ী জমা: রোজ নির্দিষ্ট টাকা (খালি রাখলে শতকরা)" value="'+(CFG.sTf>0?toBn(CFG.sTf):'')+'" autocomplete="off">'+
+  '<input class="f num full" id="cfg-slf" inputmode="numeric" placeholder="লক্ষ্মী ভাণ্ডার: রোজ নির্দিষ্ট টাকা (খালি রাখলে শতকরা)" value="'+(CFG.sLf>0?toBn(CFG.sLf):'')+'" autocomplete="off">'+
+  '<button class="btn alt full" data-act="dcfgsave">সংরক্ষণ করুন</button></div>'+
+  '<p class="hint" style="margin-top:8px">জমা আসবে মালের টাকা ও খরচ বাদ দেওয়ার পর যা বাঁচে তা থেকে, তাই শুরুতে অল্প রাখুন। এই সেটিং শুধু এই ফোনে থাকে।</p></details></section>';
+  return h;
+}
+function credWarn(){
+  var rec=0,s30=0,from=addDays(todayKey(),-30);
+  Object.keys(S.credits).forEach(function(id){rec+=remainOf(S.credits[id])});
+  Object.keys(S.days).forEach(function(x){if(x!==OLD&&x>=from){var c=calc(x);if(c.done)s30+=c.total}});
+  if(s30>0&&rec>s30*0.15)return '<p class="warn" style="margin:0">মোট বাকি পাওনা '+fmt(rec)+', গত ৩০ দিনের বিক্রির '+toBn(Math.round(rec/s30*100))+'%। ১৫%-এর বেশি হলে নতুন বাকি দেওয়ার আগে পুরনো বাকি আদায় করুন।</p>';
+  return '';
+}
+function ageLine(g){
+  var old=g.age!=null&&g.age>30;
+  return '<p class="hint"'+(old?' style="color:var(--out)"':'')+'>'+(g.age==null?'পুরনো খাতার বাকি':(g.age<=0?'সবচেয়ে পুরনো বাকি আজকের':'সবচেয়ে পুরনো বাকি '+toBn(g.age)+' দিন আগের'))+'</p>';
+}
+function homeGoodsSec(d){
+  var s=sec('ঘরে নেওয়া মাল','takeHome',d.takeHome,'কোন মাল ঘরে নিলেন','cr',true);
+  return s.replace(/<\/section>$/,'<p class="hint">দোকান থেকে ঘরে নেওয়া মালের কেনা দাম লিখুন। ক্যাশ কমবে না, বিক্রিতেও ধরা হবে না, শুধু রসিদে আলাদা লাইনে দেখাবে। ক্যাশ থেকে বাজার করলে সেটা “খরচ”-এ লিখুন।</p></section>');
+}
+function goalsCard(B){
+  var m=todayKey().slice(0,7),dep={T:0,L:0},now=new Date(),dl=new Date(now.getFullYear(),now.getMonth()+1,0).getDate()-now.getDate()+1;
+  savingMoves().forEach(function(x){if(x.plus&&x.date.slice(0,7)===m)dep[x.b]+=x.amt});
+  function one(name,bal,goal,dp){
+    var s='<div style="display:flex;flex-direction:column;gap:6px"><div class="rrow"><span><b>'+name+'</b></span><span class="num inn">'+fmt(bal)+(goal>0?' / '+fmt(goal):'')+'</span></div>';
+    if(goal>0){
+      s+='<div class="lbar"><i class="inn" style="width:'+Math.max(0,Math.min(100,Math.round(bal/goal*100)))+'%"></i></div>';
+      s+=bal>=goal?'<p class="hint">লক্ষ্য পূরণ হয়েছে।</p>':'<p class="hint">আরও '+fmt(goal-bal)+' বাকি। মাসের শেষে ছুঁতে হলে বাকি '+toBn(dl)+' দিনে দিনে প্রায় '+fmt(Math.ceil((goal-bal)/dl/10)*10)+' জমাতে হবে।</p>';
+    }else s+='<p class="hint">লক্ষ্য বসানো নেই।</p>';
+    return s+'<p class="hint">এই মাসে জমা দিয়েছেন '+fmt(dp)+'</p></div>';
+  }
+  return '<section class="card"><h2><span>জমার লক্ষ্য</span></h2>'+
+  one('অস্থায়ী জমা (মাল তোলার জন্য)',B.T,CFG.gT,dep.T)+one('লক্ষ্মী ভাণ্ডার (স্থায়ী)',B.L,CFG.gL,dep.L)+
+  '<details class="why"><summary>লক্ষ্য বদলান</summary><div class="form" style="margin-top:8px">'+
+  '<input class="f num full" id="cfg-gt" inputmode="numeric" placeholder="অস্থায়ী জমার লক্ষ্য (টাকা)" value="'+(CFG.gT>0?toBn(CFG.gT):'')+'" autocomplete="off">'+
+  '<input class="f num full" id="cfg-gl" inputmode="numeric" placeholder="লক্ষ্মী ভাণ্ডারের লক্ষ্য (টাকা)" value="'+(CFG.gL>0?toBn(CFG.gL):'')+'" autocomplete="off">'+
+  '<button class="btn alt full" data-act="goalsave">সংরক্ষণ করুন</button></div><p class="hint" style="margin-top:8px">লক্ষ্য মানে জমার মোট অঙ্ক। এই সেটিং শুধু এই ফোনে থাকে।</p></details></section>';
+}
 function viewToday(){
   var k=ui.date,c=calc(k),d=c.d,pc=prevClosing(k);
   var hint=(d.opening==null&&pc)?'<button class="linkbtn" data-act="useprev" data-v="'+pc.v+'">'+esc(shortDate(pc.k))+'-এর শেষ ক্যাশ '+fmt(pc.v)+' বসান</button>':'';
   var h=dateBar(k);
+  h+=limitCard(k,c);
   h+='<section class="card"><h2><span>দিনের শুরুতে ক্যাশ</span></h2><input class="big num" id="opening" inputmode="numeric" placeholder="০" autocomplete="off" value="'+(d.opening!=null?toBn(d.opening):'')+'">'+hint+'<p class="hint">গতকাল রাতে কিছু টাকা সরিয়ে রাখলে আজ আলাদা অঙ্ক বসাতে পারেন। নিচে ফারাক দেখাবে।</p></section>';
   h+=gapCard(k,d);
   h+=sec('মাল ক্রয়','purchases',d.purchases,'পণ্যের নাম','out',true);
   h+=sec('খরচ','expenses',d.expenses,'কিসের বাবদ খরচ','out',false);
+  h+=homeGoodsSec(d);
   h+=loanSec(k);
   h+=repaidTodaySec(k);
   h+=supPaidTodaySec(k);
   h+=transferSec(k,d);
   h+=creditSec(k);
   h+=paidTodaySec(k);
+  h+=dailySaveCard(k,d);
   h+='<section class="card"><h2><span>দিনের শেষে ক্যাশে আছে</span></h2><input class="big num" id="closing" inputmode="numeric" placeholder="০" autocomplete="off" value="'+(d.closing!=null?toBn(d.closing):'')+'"><p class="hint">রাতে ক্যাশ গুনে এখানে লিখুন। বাড়িতে বা ব্যাংকে সরানোর আগের অঙ্ক লিখলে সেদিনের বিক্রি ঠিক আসবে, সরানো টাকা পরদিন “রাতের ফারাক” হিসেবে ধরা পড়বে। দিনের মধ্যে সরালে উপরের “জমা / ক্যাশ সরানো” অংশে লিখুন।</p></section>';
   h+=receiptCard('দৈনিক হিসাবের রসিদ',longDate(k),dayRows(k,false),'dlday');
   return h;
@@ -980,14 +1110,18 @@ function viewReceivables(){
   var open=[],paid=[];
   Object.keys(S.credits).forEach(function(id){var c=Object.assign({id:id},S.credits[id]);(remainOf(c)>0?open:paid).push(c)});
   var total=open.reduce(function(s,c){return s+remainOf(c)},0);
-  var gs=groupBy(open,'customer');
+  var gs=groupBy(open,'customer'),todayK=todayKey();
+  gs.forEach(function(g){g.rem=g.items.reduce(function(s,c){return s+remainOf(c)},0);g.od=g.items.reduce(function(m,c){return !m||c.date<m?c.date:m},null);g.age=g.od===OLD?null:Math.round((parseKey(todayK)-parseKey(g.od))/864e5)});
+  var cs=ui.csort||'amt';
+  gs.sort(cs==='name'?function(a,b){return a.name.localeCompare(b.name,'bn')}:cs==='old'?function(a,b){return a.od<b.od?-1:a.od>b.od?1:b.rem-a.rem}:function(a,b){return b.rem-a.rem});
   var h='<div class="sechd">কাস্টমারের কাছে পাওনা</div><section class="card"><h2><span>মোট বাকি পাওনা</span></h2><div class="bigtotal num cr">'+fmt(total)+'</div><p class="hint">'+toBn(gs.length)+' জনের কাছে পাওনা। প্রতি কাস্টমারের “খাতা” খুলে ভেতরেই নতুন বাকি লিখুন বা টাকা পেলে কাটুন। সব পুরনো-নতুন বাকি একসাথে মোটের হিসাবে থাকবে।</p>'+
   '<p class="note">আদায় ও ফেরত লেখা হবে '+esc(longDate(ui.date))+' তারিখের হিসাবে। তারিখ বদলাতে “আজ” ট্যাব থেকে দিন বদলান।</p></section>';
   h+='<section class="card"><button class="btn alt full" data-act="custnew">+ নতুন কাস্টমারের খাতা খুলুন</button></section>';
+  if(gs.length>1)h+='<div class="seg" style="grid-template-columns:repeat(3,1fr);margin:0">'+[['amt','বড় অঙ্ক আগে'],['old','পুরনো আগে'],['name','নাম']].map(function(x){return '<button class="segb'+(cs===x[0]?' on':'')+'" data-act="csort" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>';
   if(!open.length)h+='<section class="card"><p class="hint">কারও কাছে বাকি নেই।</p></section>';
   gs.filter(function(g){return nameMatch(g.name)}).forEach(function(g){
     var rem=g.items.reduce(function(s,c){return s+remainOf(c)},0),ek=encodeURIComponent(g.key);
-    h+='<section class="card cust"><div class="cust-h"><span>'+esc(g.name)+'</span><span class="num cr">'+fmt(rem)+'</span></div>'+
+    h+='<section class="card cust"><div class="cust-h"><span>'+esc(g.name)+'</span><span class="num cr">'+fmt(rem)+'</span></div>'+ageLine(g)+
     '<div class="acts" style="margin-top:8px"><button class="btn sm" data-act="custopen" data-key="'+ek+'">খাতা খুলুন</button></div></section>';
   });
   if(paid.length){
@@ -1170,6 +1304,7 @@ function viewSavings(){
   '<input class="f" id="f-sv-place" data-sec="sv" list="dl-places" placeholder="কোথায় (যেমন: সিন্দুক, ব্যাংক)" autocomplete="off">'+
   '<input class="f num" id="f-sv-amt" data-sec="sv" inputmode="numeric" placeholder="টাকা" autocomplete="off">'+
   '<button class="btn full" data-act="svadd">লিখুন</button></div></section>';
+  h+=goalsCard(B);
   var pl=Object.keys(B.places).map(function(x){return B.places[x]}).filter(function(p){return Math.round(p.bal)!==0}).sort(function(a,b){return b.bal-a.bal});
   h+='<section class="card"><h2><span>লক্ষ্মী ভাণ্ডার</span><span class="sub num inn">'+fmt(B.L)+'</span></h2>'+
   (pl.length?'<ul class="items">'+pl.map(function(p){return '<li><span class="t">'+esc(p.name)+'</span><span class="a num inn">'+fmt(p.bal)+'</span></li>'}).join('')+'</ul>':'<p class="hint">এখনো কিছু জমা নেই।</p>')+'</section>';
@@ -1259,7 +1394,9 @@ function viewHistory(){
   '<div><small>মাল ক্রয়</small><b class="num out">'+fmt(T.Pt)+'</b></div>'+
   '<div><small>খরচ</small><b class="num out">'+fmt(T.E)+'</b></div>'+
   '<div><small>বাকি আদায়</small><b class="num inn">'+fmt(T.C)+'</b></div>'+
-  '<div><small>লক্ষ্মী ভাণ্ডারে জমা</small><b class="num inn">'+fmt(T.save)+'</b></div></div>'+
+  '<div><small>লক্ষ্মী ভাণ্ডারে জমা</small><b class="num inn">'+fmt(T.save)+'</b></div>'+
+  '<div><small>ঘরে নেওয়া মাল</small><b class="num cr">'+fmt(T.H)+'</b></div>'+
+  '<div><small>খরচ + ঘরের মাল</small><b class="num out">'+fmt(T.E+T.H)+'</b></div></div>'+
   '<p class="hint">বিক্রির হিসাব শুধু সেই দিনগুলোর, যেদিন শুরু ও শেষের ক্যাশ লেখা হয়েছে ('+toBn(T.n)+' দিন)। বাকি আদায় আগের পাওনা ফেরত, তাই বিক্রির সঙ্গে যোগ হয় না।</p>'+
   (T.Pund>0?'<p class="warn" style="margin:8px 0 0">মাল ক্রয়ের '+fmt(T.Pund)+' এমন দিনের, যেদিনের শেষ ক্যাশ লেখা হয়নি। ওই দিনের বিক্রি এখনো ধরা হয়নি, তাই ক্রয় বেশি আর বিক্রি কম দেখাচ্ছে। শেষ ক্যাশ লিখলে মিলে যাবে।</p>':'')+
   (T.Pc>0?'<p class="hint" style="margin:8px 0 0">বাকিতে আনা মাল '+fmt(T.Pc)+(T.Sp?', পাইকারকে টাকা দিয়েছি '+fmt(T.Sp):'')+'। বাকির মাল আনার দিন ক্যাশ কমে না, টাকা দেওয়ার দিন কমে।</p>':'')+
@@ -1355,8 +1492,8 @@ function addEntry(sec){
     clr(['f-transfers-note','f-transfers-amt']);render();return;
   }
   var note=val('f-'+sec+'-note').trim(),amt=num(val('f-'+sec+'-amt'));
-  if(sec==='purchases'&&!note){toast('পণ্যের নাম লিখুন');return}
-  var qq=sec==='purchases'?qtyPair('f-purchases'):{ok:true,qty:null},supName='';
+  if((sec==='purchases'||sec==='takeHome')&&!note){toast('মালের নাম লিখুন');return}
+  var qq=(sec==='purchases'||sec==='takeHome')?qtyPair('f-'+sec):{ok:true,qty:null},supName='';
   if(sec==='purchases'&&val('f-purchases-pay')==='credit'){supName=val('f-purchases-sup').trim();if(!supName){toast('পাইকারের নাম লিখুন');return}}
   if(!qq.ok){toast('পরিমাণ ঠিক করে লিখুন');return}
   if(!(amt>0)){toast('টাকার অঙ্ক লিখুন');return}
@@ -1455,6 +1592,27 @@ document.addEventListener('click',function(e){
   else if(act==='dlexp'){var er=expRowsDay(ui.date);if(er)downloadImage('polok-khoroch-'+ui.date+'.png','খরচের রসিদ',longDate(ui.date),er)}
   else if(act==='dlmonthexp'){var em=expRowsMonth(ui.month);if(em)downloadImage('polok-khoroch-'+ui.month+'.png',(isWeek(ui.month)?'সপ্তাহের':'মাসের')+' খরচের রসিদ',periodName(ui.month),em)}
   else if(act==='dlcust'){var cg=custLedger(key);if(cg)downloadImage('polok-baki-'+fname(cg.name)+'-'+todayKey()+'.png',cg.name+' এর বাকির রসিদ',longDate(todayKey()),custRows(cg))}
+  else if(act==='csort'){ui.csort=b.dataset.v;render()}
+  else if(act==='cfgsave'){
+    var cr=num(val('cfg-rate')),cf=num(val('cfg-fix'));
+    if(isNaN(cr)||cr<10||cr>100){toast('মালের হার ১০ থেকে ১০০-এর মধ্যে লিখুন');return}
+    CFG.rate=Math.round(cr);CFG.fix=cf>0?Math.round(cf):0;cfgSave();render();toast('সীমা ঠিক করা হলো');
+  }
+  else if(act==='dsave'){
+    var dk=b.dataset.kind,dv=+b.dataset.v;
+    if(!KINDS[dk]||!KINDS[dk].b||!(dv>0))return;
+    var dz=touchDay(ui.date);dz.transfers.push({id:uid(),kind:dk,dir:'out',note:'দৈনিক জমা',amt:dv});saveDay(ui.date);render();toast('জমা লেখা হলো');
+  }
+  else if(act==='dcfgsave'){
+    var p1=num(val('cfg-stp')),p2=num(val('cfg-slp')),f1=num(val('cfg-stf')),f2=num(val('cfg-slf'));
+    if(isNaN(p1))p1=0;if(isNaN(p2))p2=0;
+    if(p1<0||p1>50||p2<0||p2>50){toast('শতকরা ০ থেকে ৫০-এর মধ্যে লিখুন');return}
+    CFG.sTp=p1;CFG.sLp=p2;CFG.sTf=f1>0?Math.round(f1):0;CFG.sLf=f2>0?Math.round(f2):0;cfgSave();render();toast('জমার পরিমাণ ঠিক করা হলো');
+  }
+  else if(act==='goalsave'){
+    var gt=num(val('cfg-gt')),gl=num(val('cfg-gl'));
+    CFG.gT=gt>0?Math.round(gt):0;CFG.gL=gl>0?Math.round(gl):0;cfgSave();render();toast('লক্ষ্য ঠিক করা হলো');
+  }
   else if(act==='helptoggle'){ui.help=!ui.help;render()}
   else if(act==='bkexport'){
     var bkd={app:'polok-store',v:1,at:new Date().toISOString(),days:S.days,credits:S.credits,loans:S.loans};
