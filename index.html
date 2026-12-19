@@ -90,6 +90,8 @@ button{cursor:pointer}
 .form{display:grid;grid-template-columns:1fr 112px;gap:8px}
 .form.qf{grid-template-columns:1fr 1fr 1fr}
 .form .full{grid-column:1/-1}
+textarea.f{width:100%;min-width:0;min-height:150px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:10px 12px;font-size:15px;line-height:1.45;resize:vertical}
+textarea.ro{min-height:220px}
 input.f,select.f,input.big{width:100%;min-width:0;height:46px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 12px;font-size:16px}
 select.f{padding:0 8px}
 input.big{height:54px;font-size:1.5rem;font-weight:700}
@@ -308,9 +310,158 @@ function readBackup(file){
   rd.onerror=function(){toast('ফাইল পড়া যায়নি')};
   rd.readAsText(file);
 }
+/* ---------- data export (for analysis) and import (opening balances) ---------- */
+function exN(x){return Math.round(x||0)}
+function exQty(it){return hasQty(it)?(+(+it.qty).toFixed(3))+' '+UNITS[it.unit].l:''}
+function exportText(){
+  var L=[],t=todayKey(),keys=Object.keys(S.days).filter(function(k){return k!==OLD}).sort();
+  L.push('পলক স্টোর — হিসাব এক্সপোর্ট (বিশ্লেষণের জন্য)');
+  L.push('তৈরি: '+t+' | সব অঙ্ক টাকায়, সাধারণ সংখ্যায় | তারিখ বছর-মাস-দিন');
+  L.push('নিয়ম: নগদ বিক্রি = শেষ ক্যাশ − শুরুর ক্যাশ + নগদে মাল ক্রয় + খরচ + পাইকারকে দেওয়া + ধার ফেরত + বের করা টাকা − ধার নেওয়া − ভেতরে ঢোকানো টাকা − বাকি আদায়। মোট বিক্রি = নগদ বিক্রি + বাকিতে বিক্রি। বাকি আদায় বিক্রি নয়। বাকিতে আনা মালে ক্যাশ কমে না, পাইকারকে টাকা দিলে কমে। ঘরে নেওয়া মাল ক্যাশ বা বিক্রিতে ধরা হয় না। পুরনো খাতার ওপেনিং বাকি বিক্রি বা ক্যাশে ধরা হয় না।');
+  L.push('');
+  var lc=prevClosing('9999-12-31'),B=bucketBal(),rec=0,pay=0;
+  Object.keys(S.credits).forEach(function(id){rec+=remainOf(S.credits[id])});
+  Object.keys(S.loans).forEach(function(id){pay+=remainOf(S.loans[id])});
+  L.push('## এখনকার অবস্থা');
+  L.push('শেষ লেখা ক্যাশ: '+(lc?exN(lc.v)+' ('+lc.k+')':'নেই'));
+  L.push('লক্ষ্মী ভাণ্ডারে আছে: '+exN(B.L)+' | অস্থায়ী জমা (বাসায়) আছে: '+exN(B.T));
+  L.push('কাস্টমারের কাছে পাওনা: '+exN(rec)+' | ধার দেনা: '+exN(pay)+' | পাইকারের দেনা: '+exN(supTotal()));
+  L.push('হিসাব লেখা দিন: '+keys.length+(keys.length?' ('+keys[0]+' থেকে '+keys[keys.length-1]+')':''));
+  L.push('');
+  L.push('## দৈনিক হিসাব');
+  keys.forEach(function(k){
+    var c=calc(k),d=c.d,g=gapOf(k);
+    L.push('দিন '+k+' | শুরু '+(d.opening!=null?exN(d.opening):'নেই')+' | শেষ '+(d.closing!=null?exN(d.closing):'নেই')+
+      (c.done?' | নগদ বিক্রি '+exN(c.fresh)+' | বাকিতে বিক্রি '+exN(c.G)+' | মোট বিক্রি '+exN(c.total):' | বিক্রি: শেষ ক্যাশ না থাকায় বের হয়নি')+
+      ' | বাকি আদায় '+exN(c.C)+' | নগদে মাল '+exN(c.P)+' | বাকিতে মাল '+exN(c.Pc)+' | পাইকারকে দিলাম '+exN(c.Sp)+' | খরচ '+exN(c.E)+' | ঘরে মাল '+exN(c.H)+
+      ' | ধার নিলাম '+exN(c.B)+' | ধার ফেরত '+exN(c.R)+' | জমা-বের '+exN(c.O)+' | জমা-থেকে-ঢোকানো '+exN(c.I)+(g&&g.gap?' | রাতের ফারাক '+exN(g.gap)+(d.gapKind&&KINDS[d.gapKind]?' ('+KINDS[d.gapKind].s+(d.gapNote?', '+d.gapNote:'')+')':''):''));
+    d.purchases.forEach(function(x){L.push('  ক্রয় '+x.note+(exQty(x)?' '+exQty(x):'')+' '+exN(x.amt)+(x.sup?' (বাকিতে, '+x.sup+')':' (নগদ)'))});
+    d.supPays.forEach(function(x){L.push('  পাইকারকে দিলাম '+x.sup+' '+exN(x.amt)+(x.disc?' ছাড় '+exN(x.disc):''))});
+    d.expenses.forEach(function(x){L.push('  খরচ '+x.note+' '+exN(x.amt))});
+    d.takeHome.forEach(function(x){L.push('  ঘরে নেওয়া '+x.note+(exQty(x)?' '+exQty(x):'')+' '+exN(x.amt))});
+    d.transfers.forEach(function(x){var kd=tkind(x);L.push('  জমা/সরানো '+KINDS[kd].s+(x.note&&x.note!==KINDS[kd].s?' ('+x.note+')':'')+' '+(KINDS[kd].dir==='out'?'−':'+')+exN(x.amt))});
+  });
+  L.push('');
+  L.push('## কাস্টমারের বাকি (কাস্টমার ধরে)');
+  var cg=groupBy(Object.keys(S.credits).map(function(id){return Object.assign({id:id},S.credits[id])}),'customer');
+  cg.forEach(function(g){
+    var tot=g.items.reduce(function(a,c){return a+c.amt},0),rem=g.items.reduce(function(a,c){return a+remainOf(c)},0);
+    L.push('কাস্টমার '+g.name+' | মোট বাকি দেওয়া '+tot+' | আদায় '+(tot-rem)+' | এখন বাকি '+rem);
+    g.items.slice().sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0}).forEach(function(c){
+      L.push('  '+(c.date===OLD?'পুরনো খাতা':c.date)+' '+cname(c)+(exQty(c)?' '+exQty(c):'')+' '+exN(c.amt)+(c.payments&&c.payments.length?' | আদায়: '+c.payments.map(function(x){return x.date+' '+exN(x.amt)}).join(', '):''));
+    });
+  });
+  L.push('');
+  L.push('## পাইকারের দেনা');
+  var st=supStats();
+  Object.keys(st).sort().forEach(function(x){var m=st[x];
+    L.push('পাইকার '+m.name+' | বাকিতে এনেছি '+exN(m.bought)+' | টাকা দিয়েছি '+exN(m.paid)+' | ছাড় '+exN(m.disc)+' | এখন দেনা '+exN(m.bal));
+    m.bills.forEach(function(b){L.push('  মাল '+(b.date===OLD?'পুরনো খাতা':b.date)+' '+b.note+(exQty(b)?' '+exQty(b):'')+' '+exN(b.amt))});
+    m.pays.forEach(function(y){L.push('  টাকা দিলাম '+y.date+' '+exN(y.amt)+(y.disc?' ছাড় '+exN(y.disc):''))});
+  });
+  L.push('');
+  L.push('## ধার (যাদের টাকা ফেরত দিতে হবে)');
+  Object.keys(S.loans).forEach(function(id){var c=S.loans[id];
+    L.push('ধার '+c.lender+' | '+(c.date===OLD?'পুরনো খাতা':c.date)+' | '+exN(c.amt)+' | কারণ '+(c.note||'নেই')+' | ফেরত '+exN(paidOf(c))+' | এখন বাকি '+exN(remainOf(c))+(c.payments&&c.payments.length?' | ফেরতের দিন: '+c.payments.map(function(x){return x.date+' '+exN(x.amt)}).join(', '):''));
+  });
+  L.push('');
+  L.push('## জমা ও তোলা (লক্ষ্মী ভাণ্ডার = L, অস্থায়ী = T)');
+  savingMoves().sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0}).forEach(function(x){
+    L.push(x.date+' '+(x.b==='L'?'লক্ষ্মী ভাণ্ডার':'অস্থায়ী জমা')+' '+(x.plus?'জমা +':'তোলা −')+exN(x.amt)+(x.place?' ('+x.place+')':''));
+  });
+  L.push('');
+  L.push('## পণ্য ধরে মোট ক্রয় (পরিমাণ লেখা ক্রয় থেকে)');
+  var pm=productStats();
+  Object.keys(pm).sort().forEach(function(x){var m=pm[x],gl=Object.keys(m.groups).map(function(gk){var l=groupLine(gk,m.groups[gk]);return l.qty+', গড় '+l.avg}).join('; ');
+    L.push('পণ্য '+m.name+' | মোট কিনেছি '+exN(m.total)+' | '+m.entries.length+' বার'+(gl?' | '+gl:''));
+  });
+  L.push('');
+  L.push('## সেটিং (এই ফোনের)');
+  L.push('মালের হার '+CFG.rate+'% | নিজে বসানো রোজের সীমা '+(CFG.fix>0?CFG.fix:'নেই')+' | অস্থায়ী জমা রোজ '+(CFG.sTf>0?CFG.sTf:CFG.sTp+'%')+' | লক্ষ্মী ভাণ্ডার রোজ '+(CFG.sLf>0?CFG.sLf:CFG.sLp+'%'));
+  return L.join('\n');
+}
+var IMPKIND={cust:'cust','কাস্টমার':'cust','বাকি':'cust','পাওনা':'cust',sup:'sup','পাইকার':'sup','দেনা':'sup',loan:'loan','ধার':'loan'};
+var IMPLABEL={cust:'কাস্টমারের পুরনো বাকি',sup:'পাইকারের পুরনো দেনা',loan:'পুরনো ধার'};
+function impOldExists(kind,name){
+  var key=pkey(name),f=false;
+  if(kind==='cust')Object.keys(S.credits).forEach(function(id){var c=S.credits[id];if((c.old||c.date===OLD)&&pkey(c.customer)===key)f=true});
+  else if(kind==='loan')Object.keys(S.loans).forEach(function(id){var c=S.loans[id];if((c.old||c.date===OLD)&&pkey(c.lender)===key)f=true});
+  else getDay(OLD).purchases.forEach(function(p){if(p.sup&&pkey(p.sup)===key)f=true});
+  return f;
+}
+function impNameExists(kind,name){
+  var key=pkey(name),f=false;
+  if(kind==='cust')Object.keys(S.credits).forEach(function(id){var c=S.credits[id];if(!(c.old||c.date===OLD)&&pkey(c.customer)===key)f=true});
+  else if(kind==='loan')Object.keys(S.loans).forEach(function(id){var c=S.loans[id];if(!(c.old||c.date===OLD)&&pkey(c.lender)===key)f=true});
+  else Object.keys(S.days).forEach(function(k){if(k!==OLD)getDay(k).purchases.forEach(function(p){if(p.sup&&pkey(p.sup)===key)f=true})});
+  return f;
+}
+function impParse(text){
+  var rows=[],seen={};
+  String(text||'').split(/\r?\n/).forEach(function(raw,i){
+    var line=raw.trim();if(!line||line.charAt(0)==='#')return;
+    var p=line.split(/\s*[|\t]\s*/);
+    var kind=IMPKIND[pkey(p[0])],name=(p[1]||'').trim(),a=num(p[2]),note=(p.slice(3).join(' ')||'').trim();
+    var r={ln:i+1,raw:line,kind:kind,name:name,amt:a,note:note,st:'new',msg:''};
+    if(!kind){r.st='err';r.msg='ধরন বোঝা যায়নি (cust, sup বা loan লিখুন)'}
+    else if(!name){r.st='err';r.msg='নাম নেই'}
+    else if(!(a>0)){r.st='err';r.msg='টাকার অঙ্ক ঠিক নেই'}
+    else{
+      var sk=kind+':'+pkey(name);
+      if(seen[sk]){r.st='dup';r.msg='এই তালিকায় একই নাম আগেও আছে। প্রতি জনের জন্য এক লাইনে মোট টাকা দিন'}
+      else if(impOldExists(kind,name)){r.st='dup';r.msg='এই নামে পুরনো বাকি আগে থেকেই তোলা আছে'}
+      else{r.msg=impNameExists(kind,name)?'নাম আগে থেকে আছে, একই নামের নিচে জমবে':''}
+      seen[sk]=1;
+    }
+    rows.push(r);
+  });
+  return rows;
+}
+function impApply(){
+  var rows=ui.imp&&ui.imp.rows;if(!rows)return;
+  if(rows.some(function(r){return r.st==='err'})){toast('ভুল লাইন ঠিক না করে ইমপোর্ট হবে না');return}
+  var n=0,tot=0,od=null;
+  rows.forEach(function(r){
+    if(r.st!=='new')return;
+    if(impOldExists(r.kind,r.name))return;
+    var id=uid()+n;
+    if(r.kind==='cust'){S.credits[id]={customer:r.name,product:r.note||'পুরনো বাকি',reason:r.note||'পুরনো বাকি',amt:r.amt,date:OLD,old:true,payments:[]};saveCredit(id)}
+    else if(r.kind==='loan'){S.loans[id]={lender:r.name,note:r.note||'পুরনো ধার',amt:r.amt,date:OLD,old:true,payments:[]};saveLoan(id)}
+    else{od=touchDay(OLD);od.purchases.push({id:id,note:r.note||'আগের বাকি',amt:r.amt,sup:r.name,old:true})}
+    n++;tot+=r.amt;
+  });
+  if(od)saveDay(OLD);
+  ui.imp=null;var ta=document.getElementById('f-imp-text');if(ta)ta.value='';
+  render();toast(toBn(n)+' টি পুরনো হিসাব তোলা হলো, মোট '+fmt(tot));
+}
+function dataTools(){
+  if(!ui.dataPanel)return '';
+  var h='<section class="card"><h2><span>ডেটা এক্সপোর্ট</span></h2><p class="hint">সব হিসাব একটা লেখায় বের হবে: দৈনিক এন্ট্রি, বাকি, পাইকারের দেনা, ধার, জমা, ঘরে নেওয়া মাল। ফাইল নামিয়ে বা লেখাটা কপি করে চ্যাটে পাঠালে ব্যবসার বিশ্লেষণ করা যাবে। পাসওয়ার্ড বা সিঙ্ক কোড এতে থাকে না।</p>'+
+  '<div class="acts"><button class="btn sm" data-act="exfile">ফাইল নামান (.txt)</button><button class="btn sm alt" data-act="exshow">লেখা দেখান ও কপি</button></div>';
+  if(ui.exTxt!=null)h+='<textarea class="f ro" id="ex-out" readonly>'+esc(ui.exTxt)+'</textarea><div class="acts"><button class="btn sm" data-act="excopy">সব কপি করুন</button><button class="btn sm alt" data-act="exhide">বন্ধ করুন</button></div>';
+  h+='<p class="hint">পুরো হিসাব ফেরত আনার ব্যাকআপ আলাদা: নিচের “ব্যাকআপ নিন”।</p></section>';
+  h+='<section class="card"><h2><span>পুরনো বাকি ইমপোর্ট</span></h2><p class="hint">যে তালিকা আমি দেব সেটা এখানে বসান। প্রতি লাইনে: <b>ধরন | নাম | টাকা | কিসের (না দিলেও চলবে)</b>। ধরন: cust = কাস্টমারের বাকি, sup = পাইকারের দেনা, loan = ধার। উদাহরণ: <b>cust | রহিম | 900 | চিনি</b>। প্রতি জনের জন্য এক লাইন, মোট টাকা দিয়ে। একই নাম দুইবার থাকলে দ্বিতীয়টা বাদ যায়, আর যার নামে পুরনো বাকি আগেই তোলা আছে তাকে আবার তোলা হয় না। এগুলো পুরনো খাতার ওপেনিং হিসেবে বসবে, কোনো দিনের বিক্রি বা ক্যাশে ধরা হবে না।</p>'+
+  '<textarea class="f" id="f-imp-text" placeholder="cust | রহিম | 900 | চিনি&#10;cust | করিম | 300" autocomplete="off" spellcheck="false"></textarea>'+
+  '<div class="acts"><button class="btn sm" data-act="impprev">প্রিভিউ দেখুন</button>'+(ui.imp?'<button class="btn sm alt" data-act="impno">প্রিভিউ বাতিল</button>':'')+'</div>';
+  if(ui.imp){
+    var R=ui.imp.rows,nw=R.filter(function(r){return r.st==='new'}),dp=R.filter(function(r){return r.st==='dup'}),er=R.filter(function(r){return r.st==='err'});
+    var tot=nw.reduce(function(a,r){return a+r.amt},0);
+    h+='<div class="note">তোলা হবে: <b>'+toBn(nw.length)+'</b> জন/টি, মোট <b>'+fmt(tot)+'</b> · ডুপ্লিকেট বলে বাদ: '+toBn(dp.length)+' · ভুল লাইন: '+toBn(er.length)+'</div>';
+    if(R.length)h+='<ul class="items">'+R.map(function(r){
+      var tag=r.st==='new'?'তোলা হবে':r.st==='dup'?'বাদ (ডুপ্লিকেট)':'ভুল';
+      var cls=r.st==='new'?'inn':r.st==='dup'?'cr':'out';
+      return '<li><span class="t">'+esc(r.name||r.raw)+'<small>'+esc((r.kind?IMPLABEL[r.kind]:'লাইন '+r.ln)+(r.note?' · '+r.note:'')+(r.msg?' · '+r.msg:''))+'</small></span><span class="a num '+cls+'">'+(r.amt>0?fmt(r.amt):'—')+'<small style="display:block;font-weight:400">'+tag+'</small></span></li>';
+    }).join('')+'</ul>';
+    if(er.length)h+='<p class="warn" style="margin:0">ভুল লাইন ঠিক করে আবার প্রিভিউ দেখুন। ভুল থাকলে ইমপোর্ট বন্ধ থাকবে।</p>';
+    else if(nw.length)h+='<button class="btn" data-act="impok">'+toBn(nw.length)+' টি ইমপোর্ট করুন</button>';
+    else h+='<p class="hint">তোলার মতো নতুন কিছু নেই।</p>';
+  }
+  return h+'</section>';
+}
 function footerHtml(){
-  var f='<div class="foot"><div class="acts" style="justify-content:center"><button class="linkbtn" data-act="locknow">এখনই লক করুন</button><button class="linkbtn" data-act="pwtoggle">'+(ui.pw?'বন্ধ করুন':'পাসওয়ার্ড বদলান')+'</button></div>';
+  var f='<div class="foot"><div class="acts" style="justify-content:center"><button class="linkbtn" data-act="datatoggle">'+(ui.dataPanel?'ডেটা পাতা বন্ধ':'ডেটা এক্সপোর্ট / ইমপোর্ট')+'</button><button class="linkbtn" data-act="locknow">এখনই লক করুন</button><button class="linkbtn" data-act="pwtoggle">'+(ui.pw?'বন্ধ করুন':'পাসওয়ার্ড বদলান')+'</button></div>';
   f+=standaloneTools();
+  f+=dataTools();
   if(ui.pw)f+='<section class="card"><h2><span>পাসওয়ার্ড বদলান</span></h2><p class="hint">পুরনো পাসওয়ার্ড জানলে তবেই বদলানো যাবে। বদলালে অন্য সব ফোনে নতুন পাসওয়ার্ড লাগবে।</p>'+
     '<input class="f" type="password" id="lk-old" placeholder="পুরনো পাসওয়ার্ড" autocomplete="off"><input class="f" type="password" id="lk-new" placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)" autocomplete="off"><input class="f" type="password" id="lk-new2" placeholder="নতুন পাসওয়ার্ড আবার" autocomplete="off"><button class="btn" data-act="pwsave">পাসওয়ার্ড বদলান</button></section>';
   return f+'<p class="credit">অ্যাপ ডেভেলপার: সুব্রত মজুমদার</p></div>';
@@ -1437,7 +1588,7 @@ function datalists(){
 }
 function render(){
   var root=document.getElementById('root');
-  var keep={};Array.prototype.forEach.call(root.querySelectorAll('input[id^="f-"],select[id^="f-"],input[id^="lk-"]'),function(i){keep[i.id]=i.value});
+  var keep={};Array.prototype.forEach.call(root.querySelectorAll('input[id^="f-"],select[id^="f-"],textarea[id^="f-"],input[id^="lk-"]'),function(i){keep[i.id]=i.value});
   var a=document.activeElement,fid=a&&a.id,ss=a&&a.selectionStart;
   var body=lock.state!=='open'?'':(ui.tab==='today'?viewToday():ui.tab==='ledger'?(ui.cust?viewCustomer(ui.cust):searchCard()+oldCard()+viewReceivables()+viewPayables()+viewSuppliers()):ui.tab==='savings'?viewSavings():ui.tab==='products'?viewProducts():viewHistory());
   var banner=(!ui.loaded&&syncMode==='cloud')?'<p class="note">সংরক্ষিত হিসাব আনা হচ্ছে…</p>':'';
@@ -1593,6 +1744,20 @@ document.addEventListener('click',function(e){
   else if(act==='dlmonthexp'){var em=expRowsMonth(ui.month);if(em)downloadImage('polok-khoroch-'+ui.month+'.png',(isWeek(ui.month)?'সপ্তাহের':'মাসের')+' খরচের রসিদ',periodName(ui.month),em)}
   else if(act==='dlcust'){var cg=custLedger(key);if(cg)downloadImage('polok-baki-'+fname(cg.name)+'-'+todayKey()+'.png',cg.name+' এর বাকির রসিদ',longDate(todayKey()),custRows(cg))}
   else if(act==='csort'){ui.csort=b.dataset.v;render()}
+  else if(act==='datatoggle'){ui.dataPanel=!ui.dataPanel;ui.exTxt=null;ui.imp=null;render()}
+  else if(act==='exshow'){ui.exTxt=exportText();render()}
+  else if(act==='exhide'){ui.exTxt=null;render()}
+  else if(act==='excopy'){
+    var eo=document.getElementById('ex-out');
+    try{navigator.clipboard.writeText(ui.exTxt).then(function(){toast('কপি হয়েছে')},function(){if(eo){eo.focus();eo.select()}toast('কপি হয়নি। লেখাটি চেপে ধরে কপি করুন।')})}catch(err3){if(eo){eo.focus();eo.select()}toast('কপি হয়নি। লেখাটি চেপে ধরে কপি করুন।')}
+  }
+  else if(act==='exfile'){
+    var etx=exportText(),eb=new Blob([etx],{type:'text/plain;charset=utf-8'});
+    saveFile('polok-store-hisab-'+todayKey()+'.txt',eb,'text/plain').then(function(r){if(r!=='cancel')toast(r==='fail'?'ফাইল নামানো যায়নি':'ফাইল তৈরি হয়েছে')},function(){toast('ফাইল নামানো যায়নি')});
+  }
+  else if(act==='impprev'){ui.imp={rows:impParse(val('f-imp-text'))};if(!ui.imp.rows.length){ui.imp=null;toast('আগে তালিকা বসান')}render()}
+  else if(act==='impno'){ui.imp=null;render()}
+  else if(act==='impok')impApply();
   else if(act==='cfgsave'){
     var cr=num(val('cfg-rate')),cf=num(val('cfg-fix'));
     if(isNaN(cr)||cr<10||cr>100){toast('মালের হার ১০ থেকে ১০০-এর মধ্যে লিখুন');return}
@@ -1659,6 +1824,7 @@ document.addEventListener('change',function(e){
 document.addEventListener('input',function(e){
   var t=e.target;
   if(t.id==='f-psearch'||t.id==='f-csearch')render();
+  else if(t.id==='f-imp-text'&&ui.imp){ui.imp=null;render()}
   else if(t.id==='f-pcalc-qty'||t.id==='f-pcalc-unit')pcalcUpdate();
 });
 document.addEventListener('keydown',function(e){
