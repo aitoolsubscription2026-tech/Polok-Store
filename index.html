@@ -143,6 +143,9 @@ input.big{height:54px;font-size:1.5rem;font-weight:700}
 .prow .ph{display:flex;justify-content:space-between;gap:8px;font-weight:700}
 .pline{font-size:.88rem;color:var(--muted)}
 .pline b{color:var(--fg);font-weight:600}
+.seg3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}.seg3 .segb{padding:7px 4px;font-size:.85rem}
+.pw{font-weight:700}.pw.out{color:var(--out)}.pw.cr{color:var(--credit)}
+div.prow{cursor:default}
 .calc{background:var(--soft);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 .calc .form{grid-template-columns:1fr 1fr}
 .calcout{font-weight:600}
@@ -304,7 +307,7 @@ function readBackup(file){
     try{
       var o=JSON.parse(String(rd.result));
       if(!o||o.app!=='polok-store'||typeof o.days!=='object'||typeof o.credits!=='object'||typeof o.loans!=='object')throw 0;
-      ui.restore={days:o.days,credits:o.credits,loans:o.loans,n:Object.keys(o.days).length};render();
+      ui.restore={days:o.days,credits:o.credits,loans:o.loans,stock:(o.stock&&typeof o.stock==='object')?o.stock:{},n:Object.keys(o.days).length};render();
     }catch(e){toast('এটা পলক স্টোরের ব্যাকআপ ফাইল নয়')}
   };
   rd.onerror=function(){toast('ফাইল পড়া যায়নি')};
@@ -375,6 +378,16 @@ function exportText(){
   Object.keys(pm).sort().forEach(function(x){var m=pm[x],gl=Object.keys(m.groups).map(function(gk){var l=groupLine(gk,m.groups[gk]);return l.qty+', গড় '+l.avg}).join('; ');
     L.push('পণ্য '+m.name+' | মোট কিনেছি '+exN(m.total)+' | '+m.entries.length+' বার'+(gl?' | '+gl:''));
   });
+  L.push('');
+  L.push('## মজুত (গোনা ও আন্দাজ)');
+  (function(){
+    var sm=stockStats(),n=0;
+    Object.keys(sm).sort().forEach(function(key){var m=sm[key];Object.keys(m.cnts).forEach(function(g){
+      var r=stockInfo(m,g),du=GDISP[g],f=UNITS[du].f;n++;
+      L.push(m.name+' | শেষ গোনা '+r.last.date+(r.last.pre?' (কেনার আগে)':' (শেষে)')+' '+r2(r.last.base/f)+' '+UNITS[du].l+' | গোনার পর কেনা সহ '+r2(r.after/f)+' | গড় বিক্রি '+(r.rate?r2(r.rate/f)+'/দিন ('+(r.src==='count'?'গোনা':'কেনা')+' থেকে)':'—')+' | আন্দাজ মজুত '+(r.est!=null?r2(r.est/f):'—')+' | কত দিন চলবে '+(r.days!=null?r2(r.days):'—'));
+    })});
+    if(!n)L.push('এখনো কোনো মজুত গোনা হয়নি');
+  })();
   L.push('');
   L.push('## সেটিং (এই ফোনের)');
   L.push('মালের হার '+CFG.rate+'% | নিজে বসানো রোজের সীমা '+(CFG.fix>0?CFG.fix:'নেই')+' | অস্থায়ী জমা রোজ '+(CFG.sTf>0?CFG.sTf:CFG.sTp+'%')+' | লক্ষ্মী ভাণ্ডার রোজ '+(CFG.sLf>0?CFG.sLf:CFG.sLp+'%'));
@@ -541,7 +554,7 @@ async function putLock(doc){
   if(!r.ok)throw 0;R.lock=doc;
 }
 function rebuildFromR(){
-  ['days','credits','loans'].forEach(function(st){
+  ['days','credits','loans','stock'].forEach(function(st){
     var out={},r=R[st]||{};
     Object.keys(r).forEach(function(id){if((st+'/'+id) in dirty)return;out[id]=normDoc(clone(r[id]))});
     Object.keys(dirty).forEach(function(p){var a=p.split('/');if(a[0]===st&&dirty[p]!==null)out[a[1]]=clone(dirty[p])});
@@ -594,7 +607,7 @@ async function syncEnable(){
   try{var r=await fetch(shopUrl('',url,code));if(!r.ok)throw 0;await r.json()}
   catch(e){toast('ডাটাবেসের সাথে যোগ হয়নি। লিংক ও রুলস দেখুন।');return}
   SYNC.on=true;SYNC.url=url;SYNC.code=code;SYNC.status='connecting';syncReady=false;R={};dirty={};dirtyVer={};baseDocs={};saveSyncCfg();
-  ['days','credits','loans'].forEach(function(st){Object.keys(S[st]).forEach(function(id){dirty[st+'/'+id]=clone(S[st][id]);dirtyVer[st+'/'+id]=1})});dirtySave();
+  ['days','credits','loans','stock'].forEach(function(st){Object.keys(S[st]||{}).forEach(function(id){dirty[st+'/'+id]=clone(S[st][id]);dirtyVer[st+'/'+id]=1})});dirtySave();
   syncConnect();flushAll();
   if(lock.doc&&lock.doc.hash)putLock(lock.doc).catch(function(){});
   ui.syncPanel=true;render();toast('সিঙ্ক চালু হয়েছে। কোডটা অন্য ফোনে দিন।');
@@ -612,7 +625,7 @@ async function syncJoin(){
 }
 function doJoin(url,code){
   SYNC.on=true;SYNC.url=url;SYNC.code=code;SYNC.status='connecting';syncReady=false;R={};dirty={};dirtyVer={};baseDocs={};dirtySave();
-  S.days={};S.credits={};S.loans={};lock.doc=null;try{localStorage.removeItem('polok-lock')}catch(e){}
+  S.days={};S.credits={};S.loans={};S.stock={};lock.doc=null;try{localStorage.removeItem('polok-lock')}catch(e){}
   lsSave();saveSyncCfg();setTok(null);ui.joinPending=null;ui.syncPanel=false;
   syncConnect();recomputeLock();toast('সিঙ্ক চালু হয়েছে');
 }
@@ -655,13 +668,13 @@ var KINDS={
 function tkind(t){return t.kind&&KINDS[t.kind]?t.kind:(t.dir==='in'?'own':'other_out')}
 
 var lock={state:'loading',loaded:false,doc:null,fails:0,until:0,slow:false,msg:'',err:false};
-var S={days:{},credits:{},loans:{}};
-var ui={cust:null,oldOpen:false,suppay:null,tab:'today',date:todayKey(),month:todayKey().slice(0,7),collect:null,repay:null,stmt:null,sure:null,psel:null,help:false,pw:false,installHelp:false,restore:null,syncPanel:false,joinPending:null,loaded:false};
+var S={days:{},credits:{},loans:{},stock:{}};
+var ui={cust:null,oldOpen:false,suppay:null,tab:'today',date:todayKey(),month:todayKey().slice(0,7),collect:null,repay:null,stmt:null,sure:null,psel:null,ptab:'buy',sksort:'days',help:false,pw:false,installHelp:false,restore:null,syncPanel:false,joinPending:null,loaded:false};
 var db=null,dlcap=null,syncMode='local',sureTimer=null;
 var STANDALONE=!!window.__STANDALONE,deferredInstall=null;
 var isInstalled=!!((window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true);
 
-function lsLoad(){try{var r=localStorage.getItem('polok-store-v2');if(r){var o=JSON.parse(r);S.days=o.days||{};S.credits=o.credits||{};S.loans=o.loans||{}}}catch(e){}}
+function lsLoad(){try{var r=localStorage.getItem('polok-store-v2');if(r){var o=JSON.parse(r);S.days=o.days||{};S.credits=o.credits||{};S.loans=o.loans||{};S.stock=o.stock||{}}}catch(e){}}
 function lsSave(){try{localStorage.setItem('polok-store-v2',JSON.stringify(S))}catch(e){}}
 var q={};
 function persist(path,data){
@@ -683,6 +696,7 @@ function touchDay(k){
 function saveDay(k){persist('days/'+k,S.days[k])}
 function saveCredit(id){persist('credits/'+id,S.credits[id])}
 function saveLoan(id){persist('loans/'+id,S.loans[id])}
+function saveStock(id){persist('stock/'+id,S.stock[id])}
 function paidOf(c){return (c.payments||[]).reduce(function(s,p){return s+p.amt},0)}
 function remainOf(c){return Math.max(0,c.amt-paidOf(c))}
 function sum(a){return (a||[]).reduce(function(s,x){return s+x.amt},0)}
@@ -1533,6 +1547,155 @@ function pcalcUpdate(){
   out.textContent=toBn(+qv.toFixed(3))+' '+U.l+' এর ক্রয়মূল্য: গড় দামে '+fmt2(base*g.amt/g.base)+', শেষ দামে '+fmt2(base*g.lastPer);
 }
 
+
+/* ---------- stock (মজুত) ---------- */
+function dnum(k){var a=k.split('-');return Math.round(Date.UTC(+a[0],+a[1]-1,+a[2])/86400000)}
+function r2(x){return +(+x).toFixed(2)}
+function fq(base,g){var u=GDISP[g];return qtyText(r2(base/UNITS[u].f),u)}
+function stockStats(){
+  var map={};
+  function get(n){var key=pkey(n);if(!key)return null;return map[key]||(map[key]={key:key,name:String(n).trim(),buys:{},cnts:{},amt:0})}
+  Object.keys(S.days).forEach(function(k){if(k===OLD)return;(S.days[k].purchases||[]).forEach(function(p){
+    var m=get(p.note);if(!m)return;m.amt+=p.amt;
+    if(!hasQty(p))return;var U=UNITS[p.unit];(m.buys[U.g]=m.buys[U.g]||[]).push({date:k,pos:dnum(k)+0.5,base:p.qty*U.f});
+  })});
+  Object.keys(S.stock||{}).forEach(function(id){var c=S.stock[id];if(!c||!c.date||!UNITS[c.unit])return;var m=get(c.name);if(!m)return;var U=UNITS[c.unit];
+    (m.cnts[U.g]=m.cnts[U.g]||[]).push({id:id,date:c.date,pre:!!c.pre,pos:dnum(c.date)+(c.pre?0:1),base:c.qty*U.f,qty:c.qty,unit:c.unit});
+  });
+  return map;
+}
+function stockInfo(m,g){
+  var cs=(m.cnts[g]||[]).slice().sort(function(a,b){return a.pos-b.pos||(a.id<b.id?-1:1)}),bs=m.buys[g]||[];
+  var r={g:g,last:null,after:null,rate:null,src:'',est:null,days:null};
+  function between(p1,p2){return bs.reduce(function(t,b){return b.pos>p1&&b.pos<p2?t+b.base:t},0)}
+  if(cs.length){
+    var L=cs[cs.length-1];r.last=L;r.after=L.base+between(L.pos,1e12);
+    var used=0,span=0;
+    for(var i=1;i<cs.length;i++){var a=cs[i-1],b=cs[i],u=a.base+between(a.pos,b.pos)-b.base,sp=b.pos-a.pos;if(sp>0&&u>=0){used+=u;span+=sp}}
+    if(span>=1&&used>0){r.rate=used/span;r.src='count'}
+  }
+  if(r.rate==null&&bs.length>=2){
+    var first=Infinity,lastp=-Infinity,tot=0;
+    bs.forEach(function(b){if(b.pos<first)first=b.pos;if(b.pos>lastp)lastp=b.pos;tot+=b.base});
+    var lastq=bs.reduce(function(t,b){return b.pos===lastp?t+b.base:t},0),sp2=lastp-first;
+    if(sp2>=5&&tot-lastq>0){r.rate=(tot-lastq)/sp2;r.src='buy'}
+  }
+  if(r.last&&r.rate){
+    var el=Math.max(0,dnum(todayKey())+0.5-r.last.pos);
+    r.est=Math.max(0,r.after-r.rate*el);r.days=r.est/r.rate;
+  }
+  return r;
+}
+function daysText(d){return d<1?'আজই শেষ হতে পারে':'≈ '+toBn(Math.round(d))+' দিন চলবে'}
+function stockItems(qv){
+  var map=stockStats(),out=[];
+  Object.keys(map).forEach(function(key){
+    var m=map[key];if(qv&&key.indexOf(qv)<0)return;
+    var gs={};Object.keys(m.buys).forEach(function(g){gs[g]=1});Object.keys(m.cnts).forEach(function(g){gs[g]=1});
+    var infos=Object.keys(gs).map(function(g){return stockInfo(m,g)}),dmin=null;
+    infos.forEach(function(r){if(r.days!=null&&(dmin==null||r.days<dmin))dmin=r.days});
+    out.push({m:m,infos:infos,dmin:dmin});
+  });
+  return out;
+}
+function stockRow(it){
+  var m=it.m,h='<div class="prow"><div class="ph"><span>'+esc(m.name)+'</span><span class="num out">'+fmt(m.amt)+'</span></div>';
+  if(!it.infos.length)h+='<div class="pline">পরিমাণ লিখে কেনা হয়নি, তাই মজুত হিসাব হবে না।</div>';
+  it.infos.forEach(function(r){
+    if(r.last){
+      var wh=r.last.pre?'কেনার আগে':'শেষে';
+      if(r.est!=null)h+='<div class="pline">মজুত আন্দাজ <b class="num">'+fq(r.est,r.g)+'</b> · '+(r.days<=3?'<span class="pw out">':r.days<=7?'<span class="pw cr">':'<span class="pw">')+daysText(r.days)+'</span></div>';
+      else h+='<div class="pline">গোনার পর কেনা সহ <b class="num">'+fq(r.after,r.g)+'</b> (বিক্রি বাদ যায়নি)</div>';
+      h+='<div class="pline">শেষ গোনা '+esc(shortDate(r.last.date))+' ('+wh+') <b class="num">'+qtyText(r.last.qty,r.last.unit)+'</b></div>';
+    }else h+='<div class="pline">মজুত গোনা হয়নি</div>';
+    if(r.rate)h+='<div class="pline">গড় বিক্রি <b class="num">'+fq(r.rate,r.g)+'</b> / দিন'+(r.src==='buy'?' (কেনা থেকে আন্দাজ)':' (গোনা থেকে)')+'</div>';
+    else if(r.last)h+='<div class="pline">আরেকবার গুনলে গড় বিক্রি বের হবে।</div>';
+  });
+  h+='<button class="btn alt sm" style="align-self:flex-start;margin-top:4px" data-act="skfill" data-key="'+encodeURIComponent(m.key)+'">গুনে লিখুন</button></div>';
+  return h;
+}
+function viewStock(){
+  var qv=pkey((document.getElementById('f-psearch')||{}).value||'');
+  var items=stockItems(''),h='';
+  h+='<section class="card"><h2><span>মজুত গুনুন</span></h2>'+
+   '<div class="form qf"><input class="f full" id="f-sk-name" data-sec="sk" list="dl-products" placeholder="মালের নাম" autocomplete="off">'+
+   '<input class="f num" id="f-sk-qty" data-sec="sk" inputmode="decimal" placeholder="কত আছে" autocomplete="off">'+unitSel('f-sk-unit','kg')+
+   '<select class="f full" id="f-sk-when" aria-label="কখন গুনেছেন"><option value="now">এখন গুনেছি (আজকের কেনা মালসহ)</option><option value="pre">আজকের কেনার আগে ছিল</option></select>'+
+   '<button class="btn alt full" data-act="skadd">গোনা লিখুন</button></div>'+
+   '<p class="hint">না থাকলে ০ লিখুন। প্রতিটা মাল দুই বার গুনলে অ্যাপ বের করবে দিনে কত বিক্রি হয়, আর কত দিনের মাল আছে। সপ্তাহে একদিন প্রধান মালগুলো গুনলেই চলবে।</p></section>';
+  /* today's purchases without a before-count */
+  var tk=todayKey(),pd=S.days[tk],todo=[],seen={};
+  if(pd)(pd.purchases||[]).forEach(function(p){
+    if(!hasQty(p))return;var key=pkey(p.note),g=UNITS[p.unit].g,sk=key+'|'+g;if(!key||seen[sk])return;seen[sk]=1;
+    var has=false;Object.keys(S.stock||{}).forEach(function(id){var c=S.stock[id];if(c&&c.date===tk&&c.pre&&pkey(c.name)===key&&UNITS[c.unit]&&UNITS[c.unit].g===g)has=true});
+    if(!has)todo.push({key:key,name:String(p.note).trim(),unit:p.unit,qty:p.qty});
+  });
+  if(todo.length){
+    h+='<section class="card"><h2><span>আজ কেনা মাল, আগের মজুত কত ছিল?</span></h2><p class="hint">নতুন মাল তোলার আগে তাকে বা গুদামে যা ছিল, সেটা লিখুন। ছিল না হলে ০।</p>';
+    todo.forEach(function(t,i){
+      h+='<div class="form" style="margin-top:6px"><div style="grid-column:1/-1;font-weight:600">'+esc(t.name)+' <small class="muted">(আজ কিনেছেন '+esc(qtyText(t.qty,t.unit))+')</small></div><input class="f num" id="f-skp-'+i+'" inputmode="decimal" placeholder="আগে কত ছিল ('+esc(UNITS[t.unit].l)+')" autocomplete="off"><button class="btn alt" data-act="skpre" data-i="'+i+'" data-key="'+encodeURIComponent(t.key)+'" data-unit="'+t.unit+'" data-name="'+encodeURIComponent(t.name)+'">লিখুন</button></div>';
+    });
+    h+='</section>';
+  }
+  /* running low */
+  var low=items.filter(function(x){return x.dmin!=null&&x.dmin<=7}).sort(function(a,b){return a.dmin-b.dmin}).slice(0,10);
+  if(low.length){
+    h+='<section class="card"><h2><span>শিগগির শেষ হবে</span></h2><ul class="items">'+low.map(function(x){
+      var r=x.infos.filter(function(i){return i.days===x.dmin})[0];
+      return '<li><span class="t">'+esc(x.m.name)+'<small>মজুত আন্দাজ '+fq(r.est,r.g)+'</small></span><span class="a num '+(x.dmin<=3?'out':'cr')+'">'+daysText(x.dmin)+'</span></li>';
+    }).join('')+'</ul><p class="hint">এটা আন্দাজ। শেষ গোনা আর গড় বিক্রি থেকে হিসাব। তাকে আসল মাল দেখে নিন।</p></section>';
+  }
+  /* list */
+  h+='<section class="card"><h2><span>সব মাল</span></h2><input class="f" id="f-psearch" placeholder="পণ্যের নাম লিখে খুঁজুন" autocomplete="off" value="'+esc(qv)+'">'+
+   '<div class="seg3"><button class="segb'+(ui.sksort==='days'?' on':'')+'" data-act="sksort" data-v="days">আগে শেষ হবে</button><button class="segb'+(ui.sksort==='amt'?' on':'')+'" data-act="sksort" data-v="amt">বেশি টাকার মাল</button><button class="segb'+(ui.sksort==='name'?' on':'')+'" data-act="sksort" data-v="name">নাম</button></div></section>';
+  var list=items.filter(function(x){return !qv||x.m.key.indexOf(qv)>=0});
+  list.sort(function(a,b){
+    if(ui.sksort==='name')return a.m.name.localeCompare(b.m.name,'bn');
+    if(ui.sksort==='amt')return b.m.amt-a.m.amt;
+    var x=a.dmin==null?1e9:a.dmin,y=b.dmin==null?1e9:b.dmin;return x-y||b.m.amt-a.m.amt;
+  });
+  if(!items.length)h+='<section class="card"><p class="hint">এখনো কোনো মাল ক্রয় লেখা হয়নি। “আজ” ট্যাবে পরিমাণ সহ মাল ক্রয় লিখলে এখানে আসবে।</p></section>';
+  else if(!list.length)h+='<section class="card"><p class="hint">এই নামে কোনো মাল পাওয়া যায়নি।</p></section>';
+  list.forEach(function(it){h+=stockRow(it)});
+  /* count history */
+  var cl=Object.keys(S.stock||{}).map(function(id){return Object.assign({id:id},S.stock[id])}).filter(function(c){return c.date&&UNITS[c.unit]}).sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:(a.id<b.id?1:-1)}).slice(0,15);
+  if(cl.length)h+='<section class="card"><h2><span>গোনার তালিকা (সাম্প্রতিক)</span></h2><ul class="items">'+cl.map(function(c){
+    return '<li><span class="t">'+esc(c.name)+'<small>'+esc(shortDate(c.date))+(c.pre?' · কেনার আগে':' · শেষে')+'</small></span><span class="a num">'+esc(qtyText(c.qty,c.unit))+'</span>'+delBtn('stock',c.id)+'</li>';
+  }).join('')+'</ul></section>';
+  return h;
+}
+function viewProductsTab(){
+  if(ui.psel)return viewProducts();
+  var h='<div class="seg"><button class="segb'+(ui.ptab==='buy'?' on':'')+'" data-act="ptab" data-v="buy">ক্রয় হিসাব</button><button class="segb'+(ui.ptab==='stock'?' on':'')+'" data-act="ptab" data-v="stock">মজুত</button></div>';
+  return h+(ui.ptab==='stock'?viewStock():viewProducts());
+}
+function stkPut(name,qty,unit,pre){
+  var key=pkey(name),g=UNITS[unit].g,tk=todayKey();
+  Object.keys(S.stock).forEach(function(id){var c=S.stock[id];if(c&&c.date===tk&&!!c.pre===!!pre&&pkey(c.name)===key&&UNITS[c.unit]&&UNITS[c.unit].g===g){delete S.stock[id];persist('stock/'+id,null)}});
+  var id=uid();S.stock[id]={name:String(name).trim(),qty:qty,unit:unit,date:tk,pre:!!pre};saveStock(id);
+}
+function skAdd(){
+  var n=val('f-sk-name').trim(),qs=val('f-sk-qty').trim(),q=num(qs),u=val('f-sk-unit')||'kg';
+  if(!n){toast('মালের নাম লিখুন');return}
+  if(qs===''||isNaN(q)||q<0){toast('কত আছে লিখুন (না থাকলে ০)');return}
+  if(!UNITS[u])u='kg';
+  stkPut(n,q,u,val('f-sk-when')==='pre');
+  clr(['f-sk-name','f-sk-qty']);render();toast('গোনা লেখা হলো');
+}
+function skPre(b){
+  var i=b.dataset.i,qs=val('f-skp-'+i).trim(),q=num(qs),u=b.dataset.unit;
+  if(qs===''||isNaN(q)||q<0){toast('আগে কত ছিল লিখুন (না থাকলে ০)');return}
+  if(!UNITS[u])return;
+  stkPut(decodeURIComponent(b.dataset.name),q,u,true);render();toast('লেখা হলো');
+}
+function skFill(key){
+  render();
+  var map=productStats(),pm=map[key],nm=pm?pm.name:key,un=null;
+  if(pm)pm.entries.forEach(function(e){if(!un&&hasQty(e))un=e.unit});
+  var el=document.getElementById('f-sk-name'),us=document.getElementById('f-sk-unit');
+  if(el){el.value=nm;if(us&&un)us.value=un;var q=document.getElementById('f-sk-qty');if(q){q.focus();try{el.scrollIntoView({block:'center'})}catch(e){}}}
+}
+
 /* history */
 function viewHistory(){
   var m=ui.month,A=monthAgg(m),list=A.list,T=A.T;
@@ -1590,7 +1753,7 @@ function render(){
   var root=document.getElementById('root');
   var keep={};Array.prototype.forEach.call(root.querySelectorAll('input[id^="f-"],select[id^="f-"],textarea[id^="f-"],input[id^="lk-"]'),function(i){keep[i.id]=i.value});
   var a=document.activeElement,fid=a&&a.id,ss=a&&a.selectionStart;
-  var body=lock.state!=='open'?'':(ui.tab==='today'?viewToday():ui.tab==='ledger'?(ui.cust?viewCustomer(ui.cust):searchCard()+oldCard()+viewReceivables()+viewPayables()+viewSuppliers()):ui.tab==='savings'?viewSavings():ui.tab==='products'?viewProducts():viewHistory());
+  var body=lock.state!=='open'?'':(ui.tab==='today'?viewToday():ui.tab==='ledger'?(ui.cust?viewCustomer(ui.cust):searchCard()+oldCard()+viewReceivables()+viewPayables()+viewSuppliers()):ui.tab==='savings'?viewSavings():ui.tab==='products'?viewProductsTab():viewHistory());
   var banner=(!ui.loaded&&syncMode==='cloud')?'<p class="note">সংরক্ষিত হিসাব আনা হচ্ছে…</p>':'';
   root.innerHTML=lock.state!=='open'?lockHtml():brandHtml()+banner+body+footerHtml()+tabs()+datalists();
   Object.keys(keep).forEach(function(id){var el=document.getElementById(id);if(el&&id!=='f-collect'&&id!=='f-repay')el.value=keep[id]});
@@ -1618,6 +1781,7 @@ function svAdd(){
 function addEntry(sec){
   var k=ui.date;
   if(sec==='sv'){svAdd();return}
+  if(sec==='sk'){skAdd();return}
   if(sec==='credit'){
     var n=val('f-credit-name').trim(),p=val('f-credit-product').trim(),a=num(val('f-credit-amt')),qp=qtyPair('f-credit');
     if(!n){toast('কাস্টমারের নাম লিখুন');return}
@@ -1664,6 +1828,7 @@ function del(sec,id){
   }
   else if(sec==='oldsup'){var od=touchDay(OLD);od.purchases=od.purchases.filter(function(x){return x.id!==id});saveDay(OLD)}
   else if(sec==='loan'||sec==='loanledger'){delete S.loans[id];persist('loans/'+id,null)}
+  else if(sec==='stock'){delete S.stock[id];persist('stock/'+id,null)}
   else{var d=touchDay(ui.date);d[sec]=d[sec].filter(function(x){return x.id!==id});saveDay(ui.date)}
   render();
 }
@@ -1780,13 +1945,13 @@ document.addEventListener('click',function(e){
   }
   else if(act==='helptoggle'){ui.help=!ui.help;render()}
   else if(act==='bkexport'){
-    var bkd={app:'polok-store',v:1,at:new Date().toISOString(),days:S.days,credits:S.credits,loans:S.loans};
+    var bkd={app:'polok-store',v:1,at:new Date().toISOString(),days:S.days,credits:S.credits,loans:S.loans,stock:S.stock};
     var bkb=new Blob([JSON.stringify(bkd)],{type:'application/json'});
     saveFile('polok-store-backup-'+todayKey()+'.json',bkb,'application/json').then(function(r){if(r!=='cancel')toast(r==='fail'?'ব্যাকআপ নামানো যায়নি':'ব্যাকআপ তৈরি হয়েছে')},function(){toast('ব্যাকআপ নামানো যায়নি')});
   }
   else if(act==='bkpick'){var bkf=document.getElementById('bk-file');if(bkf)bkf.click()}
   else if(act==='bkno'){ui.restore=null;render()}
-  else if(act==='bkok'){if(ui.restore){S.days=ui.restore.days;S.credits=ui.restore.credits;S.loans=ui.restore.loans;lsSave();ui.restore=null;render();toast('ব্যাকআপ ফেরত আনা হয়েছে')}}
+  else if(act==='bkok'){if(ui.restore){S.days=ui.restore.days;S.credits=ui.restore.credits;S.loans=ui.restore.loans;S.stock=ui.restore.stock||{};lsSave();ui.restore=null;render();toast('ব্যাকআপ ফেরত আনা হয়েছে')}}
   else if(act==='install'){if(deferredInstall){deferredInstall.prompt();deferredInstall=null;render()}else{ui.installHelp=!ui.installHelp;render()}}
   else if(act==='synctoggle'){ui.syncPanel=!ui.syncPanel;ui.joinPending=null;render()}
   else if(act==='syncon')syncEnable();
@@ -1801,6 +1966,11 @@ document.addEventListener('click',function(e){
   else if(act==='pwtoggle'){ui.pw=!ui.pw;render()}
   else if(act==='locknow'){setTok(null);ui.pw=false;lock.msg='';var ovx=document.getElementById('ov');if(ovx){ovx.hidden=true;document.getElementById('ovimg').removeAttribute('src')}recomputeLock();window.scrollTo(0,0)}
   else if(act==='ovclose'){document.getElementById('ov').hidden=true;document.getElementById('ovimg').removeAttribute('src')}
+  else if(act==='ptab'){ui.ptab=b.dataset.v==='stock'?'stock':'buy';ui.psel=null;render();window.scrollTo(0,0)}
+  else if(act==='sksort'){ui.sksort=b.dataset.v;render()}
+  else if(act==='skadd')skAdd();
+  else if(act==='skpre')skPre(b);
+  else if(act==='skfill')skFill(key);
   else if(act==='psel'){ui.psel=key;render();window.scrollTo(0,0)}
   else if(act==='pback'){ui.psel=null;render()}
   else if(act==='openday'){clearForms();ui.date=b.dataset.k;ui.tab='today';render();window.scrollTo(0,0)}
@@ -1850,6 +2020,7 @@ render();
   var got={days:false,credits:false,loans:false},timer=setTimeout(function(){if(!ui.loaded){toast('ডাটা এখনো আসেনি। ইন্টারনেট দেখুন।')}},10000);
   function fin(k){got[k]=true;if(got.days&&got.credits&&got.loans){ui.loaded=true;clearTimeout(timer)}}
   function onErr(){ui.loaded=true;clearTimeout(timer);toast('ডাটা আনা যায়নি');render()}
+  db.collection('stock').onSnapshot(function(s){var o={};s.docs.forEach(function(d){o[d.id]=clone(d.data())});S.stock=o;render()},function(){});
   ['days','credits','loans'].forEach(function(name){
     db.collection(name).onSnapshot(function(s){var o={};s.docs.forEach(function(d){o[d.id]=clone(d.data())});S[name]=o;fin(name);render()},onErr);
   });
