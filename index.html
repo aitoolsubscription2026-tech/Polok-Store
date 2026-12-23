@@ -1761,6 +1761,19 @@ function preCard(){
   });
   return h+'</section>';
 }
+function todoCard(items){
+  var tk=todayKey(),done={};
+  Object.keys(S.stock||{}).forEach(function(id){var c=S.stock[id];if(c&&c.date===tk)done[pkey(c.name)]=1});
+  var left=items.filter(function(it){return !done[pkey(it.name)]});
+  if(!items.length)return '';
+  if(!left.length)return '<section class="card"><h2><span>আজকের গোনা</span></h2><p class="hint" style="margin:0">✓ তালিকার সব '+toBn(items.length)+'টা মাল আজ গোনা হয়েছে।</p></section>';
+  var by={};left.forEach(function(it){var k=String(it.shelf||'').trim();(by[k]=by[k]||[]).push(it.name)});
+  var ks=Object.keys(by).sort(function(a,b){if(a==='')return 1;if(b==='')return -1;return a.localeCompare(b,'bn',{numeric:true})});
+  return '<section class="card"><h2><span>আজ গোনা বাকি</span><span class="sub num">'+toBn(left.length)+' / '+toBn(items.length)+'</span></h2><ul class="items">'+ks.map(function(k){
+    var nm=by[k].sort(function(a,b){return a.localeCompare(b,'bn')});
+    return '<li><span class="t">'+(k===''?'তাক ঠিক হয়নি':'তাক: '+esc(k))+'<small>'+nm.map(esc).join(', ')+'</small></span><span class="a num">'+toBn(nm.length)+'টি</span></li>';
+  }).join('')+'</ul></section>';
+}
 function viewShelf(){
   var items=Object.keys(S.items||{}).map(function(id){return Object.assign({id:id},S.items[id])}).filter(function(it){return it.name&&UNITS[it.unit]});
   var cm=lastCostMap(),sm=stockStats(),h='';
@@ -1770,6 +1783,7 @@ function viewShelf(){
    '<p class="hint" style="margin:8px 0 0"><b>দাম লাগে শুধু টাকার হিসাবে।</b> কেনা দাম ১০৪, বিক্রির দাম ১১০ হলে ৪০ কেজিতে লাভ ৪০ × ৬ = ৳২৪০। বিক্রির দাম না থাকলে কেজি বের হবে, কিন্তু টাকা ও লাভ বের হবে না।</p>'+
    '<p class="hint" style="margin:8px 0 0"><b>আপনার কাজ শুধু তিনটা:</b><br>১. মাল কিনলে “আজ” ট্যাবে মাল ক্রয়ে নাম, পরিমাণ, টাকা, বিক্রির দাম আর কোন তাকে রাখবেন লিখুন। মাল নিজে মালের তালিকায় চলে আসবে।<br>২. মাল তোলার আগে তাকে যা ছিল, “আজ কেনা মাল” ঘরে লিখুন (না থাকলে ০)।<br>৩. সপ্তাহে বা মাসে একবার তাক ধরে গুনে লিখুন, তারপর “লাভ” ট্যাবে দেখুন।</p></details></section>';
   h+=preCard();
+  h+=todoCard(items);
   /* running low */
   var info={};items.forEach(function(it){var m=sm[pkey(it.name)];info[it.id]=m?stockInfo(m,UNITS[it.unit].g):null});
   var low=items.filter(function(it){var r=info[it.id];return r&&r.days!=null&&r.days<=7}).sort(function(a,b){return info[a.id].days-info[b.id].days}).slice(0,10);
@@ -1886,6 +1900,13 @@ function viewProfit(){
     '<div class="seg3"><button class="segb" data-act="pper" data-n="7">সপ্তাহ</button><button class="segb" data-act="pper" data-n="15">১৫ দিন</button><button class="segb" data-act="pper" data-n="30">মাস</button></div>'+
     '<p class="hint">গোনা যে দিনগুলোতে হয়েছে, শুধু সেই দুই দিনের মাঝের হিসাব। দুটো দিনেই গোনা হয়েছে এমন মালই হিসাবে আসে।</p></section>';
   var r=profitReport(from,to),T=r.tot;
+  if(!r.rows.length){
+    var nItems=Object.keys(S.items||{}).filter(function(i){return S.items[i]&&S.items[i].name}).length;
+    h+='<section class="card"><h2><span>'+esc(bLabel(from))+' থেকে '+esc(bLabel(to))+'</span></h2>'+
+      '<p class="warn" style="margin:0">এই দুই সময়ে এমন কোনো মাল নেই যেটা দুবারই গোনা হয়েছে, তাই লাভ ও ক্যাশের মিল এখন দেখানো যাচ্ছে না।</p>'+
+      '<p class="hint">মালের তালিকায় '+toBn(nItems)+'টা মাল আছে। লাভ বের করতে প্রতিটা মাল <b>শুরুর সময়ে একবার</b> আর <b>শেষের সময়ে একবার</b> গুনতে হবে:<br>১. <b>শুরু:</b> আগের রাতের গোনা, অথবা সকালে বা মাল তোলার আগে “আগে কত ছিল”।<br>২. <b>শেষ:</b> রাতে “তাক ও গোনা”-তে তাক ধরে গোনা।<br>দুটোই হলে সেই মাল এখানে আসবে।</p>'+(r.noCount.length?'<p class="hint" style="margin:0"><b>গোনা বাকি:</b> '+r.noCount.map(esc).join(', ')+'</p>':'')+'</section>';
+    return h;
+  }
   h+='<section class="card"><h2><span>'+esc(bLabel(from))+' থেকে '+esc(bLabel(to))+'</span><span class="sub">'+toBn(r.nd)+' দিন</span></h2><div class="mgrid">'+
    '<div><small>বিক্রি (মালের হিসাবে)</small><b class="num inn">'+fmt(T.rev)+'</b></div>'+
    '<div><small>মালের কেনা দাম</small><b class="num out">'+fmt(T.cogs)+'</b></div>'+
@@ -1899,7 +1920,7 @@ function viewProfit(){
   h+='<section class="card"><h2><span>ক্যাশের সঙ্গে মিল</span></h2><div class="mgrid">'+
    '<div><small>মাল অনুযায়ী নগদ বিক্রি হওয়ার কথা</small><b class="num">'+fmt(T.exp)+'</b></div>'+
    '<div><small>ক্যাশ হিসাবে আসল নগদ বিক্রি</small><b class="num">'+fmt(r.act)+'</b></div></div>'+
-   '<p class="'+(Math.abs(diff)<=Math.max(50,T.exp*0.02)?'hint':'warn')+'" style="margin:0"><b>অমিল: '+(diff>=0?'+ ':'− ')+fmt(Math.abs(diff))+'</b> '+(diff<0?'(ক্যাশে কম এসেছে)':diff>0?'(ক্যাশে বেশি এসেছে)':'')+'</p>'+
+   '<p class="'+((r.noCount.length||Math.abs(diff)<=Math.max(50,T.exp*0.02))?'hint':'warn')+'" style="margin:0"><b>'+(r.noCount.length?'অমিল (গোনা অসম্পূর্ণ, ধরবেন না): ':'অমিল: ')+(diff>=0?'+ ':'− ')+fmt(Math.abs(diff))+'</b> '+(diff<0?'(ক্যাশে কম এসেছে)':diff>0?'(ক্যাশে বেশি এসেছে)':'')+'</p>'+
    (r.undone?'<p class="hint" style="margin:0">'+toBn(r.undone)+' দিনের শেষ ক্যাশ লেখা হয়নি, ওই দিনের বিক্রি এখানে ধরা হয়নি, তাই অমিল ভুল আসতে পারে।</p>':'')+
    (r.noCount.length?'<p class="hint" style="margin:0">'+toBn(r.noCount.length)+'টা মাল এই দুই দিনে গোনা হয়নি, সেগুলোর বিক্রি এখানে নেই। তাই কম আসা স্বাভাবিক।</p>':'')+
    '<details class="why"><summary>অমিল কেন হয়?</summary><p class="hint" style="margin:6px 0 0">ঘরে বা বাকিতে মাল গেছে কিন্তু লেখা হয়নি, ছাড় দেওয়া হয়েছে, দাম ভুল, মাল নষ্ট বা হারিয়েছে, অথবা গোনায় ভুল। ছোট অমিল সব দোকানেই থাকে।</p></details></section>';
