@@ -1866,11 +1866,17 @@ function profitReport(b1,b2){
   Object.keys(items).forEach(function(key){
     var it=items[key],U=UNITS[it.unit],g=U.g,m=sm[key],cs=m&&m.cnts[g]?m.cnts[g]:[],c1=null,c2=null;
     cs.slice().sort(function(a,b){return a.id<b.id?-1:1}).forEach(function(c){if(c.pos===b1)c1=c;if(c.pos===b2)c2=c});
+    var fresh=false;
+    if(!c1&&c2){
+      /* a new item first put on the shelf inside this period: the 'before = 0' count at its first purchase means it had none at the start */
+      var srt=cs.slice().sort(function(a,b){return a.pos-b.pos||(a.id<b.id?-1:1)}),F=srt[0];
+      if(F&&F.pre&&F.base===0&&F.pos>b1&&F.pos<b2&&(m.buys[g]||[]).every(function(b){return b.pos>F.pos})){c1={base:0,pos:b1};fresh=true}
+    }
     if(!c1||!c2){res.noCount.push(it.name);return}
     var buys=(m.buys[g]||[]).reduce(function(t,b){return b.pos>b1&&b.pos<b2?t+b.base:t},0);
     var f=U.f,sold=(c1.base+buys-c2.base)/f,home=(homeM[key+'|'+g]||0)/f,cred=(credM[key+'|'+g]||0)/f;
     var shop=sold-home,cash=shop-cred,cst=itemCost(it,cm);
-    var row={group:String(it.group||'').trim(),name:it.name,unit:it.unit,sold:sold,home:home,cred:cred,shop:shop,cash:cash,sell:it.sell,cost:cst?cst.v:null};
+    var row={fresh:fresh,group:String(it.group||'').trim(),name:it.name,unit:it.unit,sold:sold,home:home,cred:cred,shop:shop,cash:cash,sell:it.sell,cost:cst?cst.v:null};
     if(sold<-0.0001)res.flags.push({name:it.name,why:'গোনায় মাল বেড়েছে, কেনা ছাড়া। গোনা বা কেনায় ভুল হতে পারে।'});
     else if(shop<-0.0001)res.flags.push({name:it.name,why:'ঘরে নেওয়া মাল বিক্রির চেয়ে বেশি লেখা। গোনা বা ঘরের এন্ট্রি দেখুন।'});
     else if(cash<-0.0001)res.flags.push({name:it.name,why:'বাকির পরিমাণ বিক্রির চেয়ে বেশি লেখা। গোনা বা বাকির এন্ট্রি দেখুন।'});
@@ -1930,7 +1936,7 @@ function viewProfit(){
   if(rows.length){
     h+='<section class="card"><h2><span>মাল ধরে লাভ</span></h2><div style="overflow-x:auto"><table class="pt"><tr><th>মাল</th><th>বিক্রি</th><th>লাভ</th><th>হার</th></tr>'+rows.map(function(x){
       var sh=Math.max(0,x.shop);
-      return '<tr><td>'+esc(x.name)+'</td><td class="num">'+toBn(r2(sh))+' '+esc(UNITS[x.unit].l)+(x.home>0?'<br><small class="muted">ঘরে '+toBn(r2(x.home))+'</small>':'')+(x.cred>0?'<br><small class="muted">বাকি '+toBn(r2(x.cred))+'</small>':'')+'</td><td class="num '+(x.profit>=0?'inn':'out')+'">'+fmt(x.profit)+'</td><td class="num">'+(x.rev>0?pctText(x.profit/x.rev*100):'—')+'</td></tr>';
+      return '<tr><td>'+esc(x.name)+(x.fresh?'<br><small class="muted">নতুন তোলা মাল</small>':'')+'</td><td class="num">'+toBn(r2(sh))+' '+esc(UNITS[x.unit].l)+(x.home>0?'<br><small class="muted">ঘরে '+toBn(r2(x.home))+'</small>':'')+(x.cred>0?'<br><small class="muted">বাকি '+toBn(r2(x.cred))+'</small>':'')+'</td><td class="num '+(x.profit>=0?'inn':'out')+'">'+fmt(x.profit)+'</td><td class="num">'+(x.rev>0?pctText(x.profit/x.rev*100):'—')+'</td></tr>';
     }).join('')+'</table></div></section>';
   }
   var gm={},gn=0;rows.forEach(function(x){if(!x.group)return;var g=gm[x.group]||(gm[x.group]={rev:0,profit:0});g.rev+=x.rev;g.profit+=x.profit;gn++});
